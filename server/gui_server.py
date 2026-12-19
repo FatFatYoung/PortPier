@@ -111,7 +111,7 @@ def _valid_ip_or_empty(candidate: str) -> str:
 def is_trusted_proxy(peer_ip: str, trusted_proxies: str) -> bool:
     """判断 TCP 对端是否为可信代理。
 
-    默认始终信任本机回环（127.0.0.1 / ::1，对齐 PortFleet 零配置口径）；
+    默认始终信任本机回环（127.0.0.1 / ::1），无需额外配置；
     config.json 的 trusted_proxies 用于追加跨机反向代理 IP / CIDR / 范围。
     """
     ip = normalize_ip(peer_ip)
@@ -126,7 +126,7 @@ def is_trusted_proxy(peer_ip: str, trusted_proxies: str) -> bool:
 
 
 def resolve_visitor_ip(peer_ip: str, first_data: bytes, trusted_proxies: str) -> str:
-    """解析访客真实 IP（方案 A：HTTP 代理头解析）。
+    """解析访客真实 IP（HTTP 代理头解析）。
 
     仅当 TCP 直连对端属于可信代理（默认含本机回环 127.0.0.1 / ::1，
     以及 config.json 中追加的 trusted_proxies）时才采信
@@ -563,7 +563,7 @@ class ClientHandler:
                     writer.close()
                     return
                 
-                # 方案 B：PROXY Protocol v1/v2（仅对可信代理默认含回环生效，解析后剥离头部）
+                # PROXY Protocol v1/v2（仅对可信代理默认含回环生效，解析后剥离头部）
                 current_config = load_config()
                 trusted_proxies = current_config.get('trusted_proxies', '')
                 proxy_status, visitor_ip, first_data = parse_proxy_protocol(
@@ -581,7 +581,7 @@ class ClientHandler:
                     writer.close()
                     return
                 
-                # 方案 A：HTTP 代理头（X-Real-Ip / CF-Connecting-IP / True-Client-IP / X-Forwarded-For）；
+                # HTTP 代理头（X-Real-Ip / CF-Connecting-IP / True-Client-IP / X-Forwarded-For）；
                 # 若已由 PROXY Protocol 得到权威 IP，不再被客户端可控的 HTTP 头覆盖
                 if proxy_status != 'parsed':
                     visitor_ip = resolve_visitor_ip(visitor_ip, first_data, trusted_proxies)
