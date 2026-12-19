@@ -153,14 +153,14 @@ The client reconnects automatically; just wait.
 - TCP Keepalive to prevent connection timeouts
 - Optional TLS (`tls_enabled`) protecting credentials and tunnel data
 - Client tokens are stored only as PBKDF2 hashes; legacy plaintext entries are purged on load
-- `X-Forwarded-For` / `X-Real-Ip` are only honored from sources listed in `trusted_proxies`, preventing IP-list bypass via header spoofing
+- **Visitor IP resolution (zero-config)** - loopback proxies (`127.0.0.1` / `::1`) are trusted by default, automatically parsing PROXY Protocol v1/v2 headers (TCP/HTTPS/HTTP) and `X-Real-Ip` / `CF-Connecting-IP` / `True-Client-IP` / `X-Forwarded-For` headers without extra `config.json` edits; external direct connections ignore spoofed headers
 - Per-packet length cap plus a bounded stream queue, preventing memory exhaustion via malicious oversized length declarations
 
-**TLS configuration (config.json on both ends):**
+**TLS & Reverse-Proxy configuration (config.json on both ends):**
 
 - Server: `tls_enabled: true` plus `tls_certfile` / `tls_keyfile` (PEM); refuses to start when the certificate is missing, never falls back to plaintext
 - Client: `tls_enabled: true` plus optional `tls_ca_file` (leave empty to use the system CA); `tls_insecure_skip_verify: true` explicitly skips verification (encrypted but unauthenticated)
-- Reverse-proxy deployment: list proxy IPs/CIDR/ranges in `trusted_proxies`; only XFF headers from those sources are trusted; empty means never trust
+- Reverse-proxy / frp deployment: loopback (`127.0.0.1` / `::1`) is always trusted by default; for cross-machine proxies, add proxy IPs/CIDR/ranges in `trusted_proxies`. Supports both PROXY Protocol v1/v2 (e.g. `frps` `transport.proxyProtocolVersion = "v2"`) and HTTP headers (`X-Real-Ip`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`)
 - `max_packet_size`: upper bound for declared per-packet length (bytes, default 1048576 = 1 MiB; oversized packets disconnect); configurable in both config.json files
 
 ## 🏗️ Architecture
@@ -384,7 +384,7 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 #### Security
 - 🔒 **Memory exhaustion protection** - declared packet length is capped at 1 MiB; the stream queue is now a bounded queue
 - 🔒 **Plaintext token removal** - `allowed_clients.json` no longer stores plaintext tokens; legacy plaintext entries are purged on load
-- 🔒 **XFF spoofing protection** - `X-Forwarded-For` / `X-Real-Ip` are only honored from sources listed in `trusted_proxies`
+- 🔒 **Visitor IP resolution & spoofing protection** - loopback proxies (`127.0.0.1` / `::1`) are trusted by default with automatic PROXY Protocol v1/v2 and HTTP header (`X-Real-Ip` / `CF-Connecting-IP` / `True-Client-IP` / `X-Forwarded-For`) parsing; external direct connections ignore spoofed headers, and additional cross-machine proxies can be listed in `trusted_proxies`
 - 🔒 **TLS encryption** - optional TLS for the control channel and tunnel data (server certificate/key, client CA verification)
 
 #### Fixed

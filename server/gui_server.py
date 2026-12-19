@@ -9,6 +9,7 @@ import json
 import os
 import hashlib
 import base64
+import ipaddress
 import threading
 import time
 import socket
@@ -47,9 +48,10 @@ def global_exception_handler(exc_type, exc_value, exc_traceback):
 
 sys.excepthook = global_exception_handler
 
-# 协议编解码与 TLS 工具（共享模块，含单包长度上限防护）
+# 协议编解码、TLS 与 PROXY Protocol 工具（共享模块）
 from common import (encode_packet, decode_packet, build_server_ssl_context,
-                    get_max_packet_size, STREAM_QUEUE_MAXSIZE)
+                    get_max_packet_size, STREAM_QUEUE_MAXSIZE,
+                    normalize_ip, parse_proxy_protocol)
 
 # 路径处理
 # 获取程序所在目录（打包后使用 exe 所在目录）
@@ -79,29 +81,90 @@ def verify_secret(secret: str, salt_b64: str, hash_b64: str) -> bool:
     return key == stored_hash
 
 # ---------- 配置文件加载 ----------
-def resolve_visitor_ip(peer_ip: str, first_data: bytes, trusted_proxies: str) -> str:
-    """解析访客真实 IP。
+DEFAULT_TRUSTED_PROXIES = "127.0.0.1,::1"
 
-    仅当 TCP 直连对端属于 trusted_proxies（反向代理）时才采信
-    X-Real-Ip / X-Forwarded-For 头；否则一律使用 TCP 对端地址——
-    这些头部任何客户端都能伪造，盲目采信会导致 IP 黑白名单被绕过。
+_HTTP_METHODS = (
+    'GET ', 'POST ', 'PUT ', 'DELETE ', 'HEAD ', 'OPTIONS ',
+    'PATCH ', 'CONNECT ', 'TRACE ', 'PROPFIND ', 'MKCOL ',
+)
+_PROXY_IP_HEADERS = (
+    'x-real-ip:',
+    'cf-connecting-ip:',
+    'true-client-ip:',
+    'x-forwarded-for:',
+)
+
+
+def _valid_ip_or_empty(candidate: str) -> str:
+    s = (candidate or '').strip()
+    if not s:
+        return ''
+    norm = normalize_ip(s)
+    try:
+        ipaddress.ip_address(norm)
+        return norm
+    except ValueError:
+        return ''
+
+
+def is_trusted_proxy(peer_ip: str, trusted_proxies: str) -> bool:
+    """判断 TCP 对端是否为可信代理。
+
+    默认始终信任本机回环（127.0.0.1 / ::1，对齐 PortFleet 零配置口径）；
+    config.json 的 trusted_proxies 用于追加跨机反向代理 IP / CIDR / 范围。
     """
-    if not trusted_proxies:
-        return peer_ip
-    if not is_ip_allowed(peer_ip, trusted_proxies, ''):
-        return peer_ip
+    ip = normalize_ip(peer_ip)
+    if not ip or ip == 'unknown':
+        return False
+    if ip in ('127.0.0.1', '::1'):
+        return True
+    extra = (trusted_proxies or '').strip()
+    if not extra:
+        return False
+    return is_ip_allowed(ip, extra, '')
+
+
+def resolve_visitor_ip(peer_ip: str, first_data: bytes, trusted_proxies: str) -> str:
+    """解析访客真实 IP（方案 A：HTTP 代理头解析）。
+
+    仅当 TCP 直连对端属于可信代理（默认含本机回环 127.0.0.1 / ::1，
+    以及 config.json 中追加的 trusted_proxies）时才采信
+    X-Real-Ip / CF-Connecting-IP / True-Client-IP / X-Forwarded-For 头；
+    否则一律使用 TCP 对端地址——这些头部任何客户端都能伪造，盲目采信会导致
+    IP 黑白名单被绕过。
+    """
+    peer_norm = normalize_ip(peer_ip) or 'unknown'
+    if not first_data or not is_trusted_proxy(peer_norm, trusted_proxies):
+        return peer_norm
     try:
         text = first_data.decode('utf-8', errors='ignore')
-        if text.startswith(('GET ', 'POST ', 'PUT ', 'DELETE ', 'HEAD ', 'OPTIONS ')):
-            for line in text.split('\r\n'):
-                ll = line.lower()
-                if ll.startswith('x-real-ip:'):
-                    return line.split(':', 1)[1].strip()
-                if ll.startswith('x-forwarded-for:'):
-                    return line.split(':', 1)[1].strip().split(',')[0].strip()
+        if not text.startswith(_HTTP_METHODS):
+            return peer_norm
+        headers = {}
+        for line in text.split('\r\n')[1:]:
+            if not line:
+                break
+            colon = line.find(':')
+            if colon > 0:
+                key = line[:colon].strip().lower() + ':'
+                if key in _PROXY_IP_HEADERS and key not in headers:
+                    headers[key] = line[colon + 1:].strip()
+        for header_key in _PROXY_IP_HEADERS:
+            val = headers.get(header_key, '')
+            if not val:
+                continue
+            if header_key == 'x-forwarded-for:':
+                for hop in val.split(','):
+                    ip_val = _valid_ip_or_empty(hop)
+                    if ip_val:
+                        return ip_val
+            else:
+                ip_val = _valid_ip_or_empty(val)
+                if ip_val:
+                    return ip_val
     except Exception:
         pass
-    return peer_ip
+    return peer_norm
 
 
 def is_ip_allowed(ip: str, whitelist: str, blacklist: str) -> bool:
@@ -467,24 +530,41 @@ class ClientHandler:
             
             # 使用自定义处理函数为每个连接分配独立 stream_id
             async def handle_new_conn(reader, writer):
-                # 获取访客 IP（先用 peername，后面会从 HTTP 头部获取真实 IP）
+                # 获取访客 IP（先用 peername，再自动解析 PROXY Protocol v1/v2 与 HTTP 代理头）
                 addr = writer.get_extra_info('peername')
-                visitor_ip = addr[0] if addr else 'unknown'
+                visitor_ip = normalize_ip(addr[0]) if addr else 'unknown'
                 visitor_port = addr[1] if addr else 0
                 
-                # 读取第一个数据包，解析 HTTP 头部获取真实 IP
+                # 读取第一个数据包
                 first_data = await reader.read(8192)
                 if not first_data:
                     writer.close()
                     return
                 
-                # 真实 IP 解析：仅当 TCP 对端是配置的可信代理时才采信
-                # X-Real-Ip / X-Forwarded-For 头；否则一律用 TCP 对端地址，防止伪造头绕过 IP 名单
-                visitor_ip = resolve_visitor_ip(visitor_ip, first_data,
-                                                load_config().get('trusted_proxies', ''))
+                # 方案 B：PROXY Protocol v1/v2（仅对可信代理默认含回环生效，解析后剥离头部）
+                current_config = load_config()
+                trusted_proxies = current_config.get('trusted_proxies', '')
+                proxy_status, visitor_ip, first_data = parse_proxy_protocol(
+                    first_data, visitor_ip, is_trusted_proxy(visitor_ip, trusted_proxies)
+                )
+                while proxy_status == 'need_more' and len(first_data) < 4096:
+                    chunk = await reader.read(8192)
+                    if not chunk:
+                        break
+                    first_data += chunk
+                    proxy_status, visitor_ip, first_data = parse_proxy_protocol(
+                        first_data, visitor_ip, is_trusted_proxy(visitor_ip, trusted_proxies)
+                    )
+                if proxy_status == 'parsed' and not first_data:
+                    writer.close()
+                    return
+                
+                # 方案 A：HTTP 代理头（X-Real-Ip / CF-Connecting-IP / True-Client-IP / X-Forwarded-For）；
+                # 若已由 PROXY Protocol 得到权威 IP，不再被客户端可控的 HTTP 头覆盖
+                if proxy_status != 'parsed':
+                    visitor_ip = resolve_visitor_ip(visitor_ip, first_data, trusted_proxies)
                 
                 # 检查访客 IP 白名单/黑名单
-                current_config = load_config()
                 visitor_whitelist = current_config.get('visitor_ip_whitelist', '')
                 visitor_blacklist = current_config.get('visitor_ip_blacklist', '')
                 
@@ -530,8 +610,8 @@ class ClientHandler:
                 self.writer.write(encode_packet(conn_stream_id, addr_data))
                 await self.writer.drain()
                 
-                # 处理连接（传递第一个数据包）
-                await self._handle_conn(reader, writer, conn_stream_id, conn_queue, rule, first_data)
+                # 处理连接（传递第一个数据包和已解析的真实访客 IP）
+                await self._handle_conn(reader, writer, conn_stream_id, conn_queue, rule, first_data, resolved_ip=visitor_ip)
             
             server = await asyncio.start_server(handle_new_conn, sock=sock)
             self.servers.append(server)  # 保存服务器引用
@@ -541,13 +621,13 @@ class ClientHandler:
         except Exception as e:
             self.log_callback(i18n.t("log_listener_error", port=rule['public_port'], error=str(e)), 'error')
 
-    async def _handle_conn(self, reader, writer, stream_id, queue, rule, first_data=None):
+    async def _handle_conn(self, reader, writer, stream_id, queue, rule, first_data=None, resolved_ip=None):
         addr = writer.get_extra_info('peername')
-        client_ip = addr[0] if addr else 'unknown'
+        client_ip = normalize_ip(addr[0]) if addr else 'unknown'
         client_port = addr[1] if addr else 0
         
         # 解析第一个数据包获取真实 IP 和 HTTP 信息
-        real_ip = client_ip
+        real_ip = resolved_ip or client_ip
         http_method = ''
         http_path = ''
         http_host = ''
@@ -560,28 +640,26 @@ class ClientHandler:
             # 解析 HTTP 头部
             try:
                 text = first_data.decode('utf-8', errors='ignore')
-                if text.startswith(('GET ', 'POST ', 'PUT ', 'DELETE ', 'HEAD ', 'OPTIONS ')):
+                if text.startswith(_HTTP_METHODS):
                     first_line = text.split('\r\n')[0]
                     parts = first_line.split(' ')
                     if len(parts) >= 2:
                         http_method, http_path = parts[0], parts[1]
-                    for line in text.split('\r\n'):
+                    for line in text.split('\r\n')[1:]:
+                        if not line:
+                            break
                         ll = line.lower()
                         if ll.startswith('host:'):
                             http_host = line.split(':', 1)[1].strip()
             except:
                 pass
         
-        real_ip = resolve_visitor_ip(client_ip, first_data,
-                                        self.config.get('trusted_proxies', ''))
-        if real_ip != client_ip:
-            self.log_callback(i18n.t("log_visitor", ip=real_ip, port=client_port, public_port=rule['public_port']))
-            if http_method:
-                self.log_callback(i18n.t("log_http_request", ip=real_ip, method=http_method, host=http_host, path=http_path))
-        else:
-            self.log_callback(i18n.t("log_visitor", ip=client_ip, port=client_port, public_port=rule['public_port']))
-            if http_method:
-                self.log_callback(i18n.t("log_http_request", ip=client_ip, method=http_method, host=http_host, path=http_path))
+        if not resolved_ip:
+            real_ip = resolve_visitor_ip(client_ip, first_data,
+                                         self.config.get('trusted_proxies', ''))
+        self.log_callback(i18n.t("log_visitor", ip=real_ip, port=client_port, public_port=rule['public_port']))
+        if http_method:
+            self.log_callback(i18n.t("log_http_request", ip=real_ip, method=http_method, host=http_host, path=http_path))
 
         async def forward_user_to_client():
             # 第一个数据包已在上面发送，这里继续读取后续数据
