@@ -293,7 +293,10 @@ class Client:
 
     async def _sync_rules(self, writer=None, conn_id=None):
         msg = {"action": "sync", "rules": self.rules}
+        if conn_id is not None:
+            msg["client_conn_id"] = conn_id
         await self._send_control(json.dumps(msg).encode(), conn_id=conn_id, writer=writer)
+        self._record_hb('tx:SYNC')
         self.log(i18n.t("log_sync_done"))
 
     def _start_reconnect(self):
@@ -399,7 +402,7 @@ class Client:
             
             if resp == 'BUSY':
                 self._last_reconnect_status = 'busy'
-                self.log(i18n.t("log_reconnect_busy"))
+                self.log(i18n.t("log_reconnect_busy", delay=self.busy_retry_interval))
                 self.writer.close()
                 try:
                     await self.writer.wait_closed()
@@ -479,7 +482,7 @@ class Client:
             now_str = datetime.now().strftime('%H:%M:%S')
             self._last_tx_at = now_str
             if data == b'':
-                self._record_hb('TX')
+                self._record_hb('tx:PING')
             return True
 
     async def _heartbeat(self, conn_id, writer):
@@ -506,7 +509,7 @@ class Client:
                     break
                 errno_val = getattr(e, 'errno', None)
                 reason = f"HB_TX_FAIL(errno={errno_val})" if errno_val else f"HB_TX_FAIL({type(e).__name__})"
-                self._record_hb('TX_ERR', str(errno_val or type(e).__name__))
+                self._record_hb('tx:ERR', str(errno_val or type(e).__name__))
                 self.log(
                     f"{i18n.t('log_heartbeat_fail')} | reason={reason}, conn_id={self._conn_tag(conn_id)}, "
                     f"last_rx={self._last_rx_at or '-'}, last_tx={self._last_tx_at or '-'}, "
@@ -534,7 +537,7 @@ class Client:
                 if conn_id != self.current_conn_id:
                     break
                 if not data:
-                    self._record_hb('FIN')
+                    self._record_hb('rx:FIN')
                     if self.connected:
                         self.log(
                             i18n.t(
@@ -567,9 +570,9 @@ class Client:
                                 action = msg.get('action')
                                 if action == 'hello':
                                     self._conn_server_id = msg.get('conn_id')
-                                    self._record_hb('HELLO', str(self._conn_server_id))
+                                    self._record_hb('rx:HELLO', str(self._conn_server_id))
                                 elif action == 'pong':
-                                    self._record_hb('PONG')
+                                    self._record_hb('rx:PONG')
                                 elif action == 'rule_added':
                                     self.log(i18n.t("log_rule_confirmed", msg=f"已添加规则 {msg.get('public_port')}"))
                                 elif action == 'rule_removed':
@@ -595,7 +598,7 @@ class Client:
                 return
             errno_val = getattr(e, 'errno', None)
             reason = f"RST(errno={errno_val})" if isinstance(e, ConnectionResetError) and errno_val else f"{type(e).__name__}(errno={errno_val})" if errno_val else type(e).__name__
-            self._record_hb('RST', str(errno_val or type(e).__name__))
+            self._record_hb('rx:RST', str(errno_val or type(e).__name__))
             if self.connected:
                 self.log(
                     i18n.t(

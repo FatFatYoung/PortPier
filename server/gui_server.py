@@ -454,7 +454,9 @@ class ClientHandler:
         self.connected_at_str = now_str
         self.last_seen = time.monotonic()
         self.last_seen_str = now_str
-        self.recv_count = 0
+        self.last_rx_type = 'REGISTER'
+        self.pkt_count = 0
+        self.hb_count = 0
         self.write_lock = asyncio.Lock()
         # 运行配置快照（max_packet_size / trusted_proxies 等），_read_loop 与访客链路依赖
         self.config = load_config()
@@ -736,7 +738,9 @@ class ClientHandler:
                             conn_id=self.conn_id,
                             connected_at=self.connected_at_str,
                             last_seen=self.last_seen_str,
-                            recv_count=self.recv_count,
+                            last_rx_type=self.last_rx_type,
+                            pkt_count=self.pkt_count,
+                            hb_count=self.hb_count,
                             peer=f"{self.client_ip}:{self.client_port}",
                         ),
                         'warning',
@@ -747,7 +751,7 @@ class ClientHandler:
                     break
                 self.last_seen = time.monotonic()
                 self.last_seen_str = time.strftime('%H:%M:%S')
-                self.recv_count += 1
+                self.pkt_count += 1
                 buffer += data
                 while True:
                     stream_id, packet_data, remaining = decode_packet(
@@ -756,6 +760,11 @@ class ClientHandler:
                         break
                     buffer = remaining
                     if stream_id == 0:
+                        if not packet_data:
+                            self.hb_count += 1
+                            self.last_rx_type = 'HEARTBEAT'
+                        else:
+                            self.last_rx_type = 'CONTROL'
                         try:
                             msg = json.loads(packet_data.decode())
                             action = msg.get('action')
@@ -781,6 +790,7 @@ class ClientHandler:
                         except:
                             pass
                         continue
+                    self.last_rx_type = 'STREAM'
                     q = self.stream_queues.get(stream_id)
                     if q:
                         if packet_data:
@@ -2038,14 +2048,16 @@ class ServerGUI:
                             conn_id=handler.conn_id,
                             connected_at=handler.connected_at_str,
                             last_seen=handler.last_seen_str,
-                            recv_count=handler.recv_count,
+                            last_rx_type=handler.last_rx_type,
+                            pkt_count=handler.pkt_count,
+                            hb_count=handler.hb_count,
                             peer=f"{handler.client_ip}:{handler.client_port}",
                         ),
                         'warning',
                     )
                     return
                 if data:
-                    handler.recv_count += 1
+                    handler.pkt_count += 1
                     handler.last_seen = time.monotonic()
                     handler.last_seen_str = time.strftime('%H:%M:%S')
                     initial_buffer = data
@@ -2060,6 +2072,7 @@ class ServerGUI:
                             try:
                                 msg = json.loads(packet_data.decode())
                                 if msg.get('action') == 'sync':
+                                    handler.last_rx_type = 'SYNC'
                                     rules = msg.get('rules', [])
                                     allowed_ports = get_client_allowed_ports(client_id)
                                     for rule in rules:
