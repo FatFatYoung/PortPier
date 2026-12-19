@@ -379,19 +379,33 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 
 ## 📝 Changelog
 
-### 1.3.0 - 2026-11-22
+### 1.4.0
+
+#### Added
+- 🌐 **Zero-config real visitor IP resolution** - loopback proxies (`127.0.0.1` / `::1`) are trusted by default with automatic PROXY Protocol v1/v2 parsing (TCP/HTTPS/HTTP) and extended HTTP header support (`X-Real-Ip`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`); external direct connections ignore spoofed headers, while `trusted_proxies` adds extra cross-machine proxies
+- ↔️ **Resizable server panels** - replaced the fixed-width left management panel with a draggable horizontal `PanedWindow` that preserves the adjusted width across language switches
+- 🔍 **Non-spam connection diagnostics** - added `conn_id` generation tracking, directional `rx:/tx:` ring-buffer summaries on disconnect, and structured server timeout logs (`conn_id`, `connected_at`, `last_seen`, `last_rx_type`, `pkt_count`, `hb_count`)
+
+#### Changed
+- 🛡️ **Exclusive session safety & heartbeat liveness** - kept active online clients protected from duplicate connections while adding a 45s server-side application-layer heartbeat timeout to clear half-open/zombie sessions; duplicate authenticated attempts now receive `BUSY` (distinct from `DENIED` auth failures) before `OK` and back off on the client
+- 🖥️ **Responsive settings layout** - shortened the trusted-proxy field label, bound the settings scroll canvas to the panel width, and placed field hints full-width so all inputs remain visible without clipping
+
+#### Fixed
+- 🐛 Isolated client `read_loop`, `heartbeat`, and stream tasks by `conn_id` with explicit cancellation on reconnect, preventing stale connection tasks from disrupting newly established connections
+- 🐛 Fixed client socket leaks on rejected reconnect attempts and stopped infinite auto-reconnect loops on `DENIED` responses
+
+### 1.3.0
 
 #### Security
 - 🔒 **Memory exhaustion protection** - declared packet length is capped at 1 MiB; the stream queue is now a bounded queue
 - 🔒 **Plaintext token removal** - `allowed_clients.json` no longer stores plaintext tokens; legacy plaintext entries are purged on load
-- 🔒 **Visitor IP resolution & spoofing protection** - loopback proxies (`127.0.0.1` / `::1`) are trusted by default with automatic PROXY Protocol v1/v2 and HTTP header (`X-Real-Ip` / `CF-Connecting-IP` / `True-Client-IP` / `X-Forwarded-For`) parsing; external direct connections ignore spoofed headers, and additional cross-machine proxies can be listed in `trusted_proxies`
 - 🔒 **TLS encryption** - optional TLS for the control channel and tunnel data (server certificate/key, client CA verification)
 
 #### Fixed
 - 🐛 Fixed gui_client.py failing to start due to an import of the relocated common module
 - 🐛 Fixed a NameError caused by a missing `logging` import on the authentication-failure path
 
-### 1.2.0 - 2026-05-10
+### 1.2.0
 
 #### Changed
 - ✨ **Smoother language switching** - the UI rebuild now carries over the runtime log
@@ -403,7 +417,7 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 - 🔧 **UI state management convention** - introduced the "Save-Destroy-Rebuild-Restore" pattern
 - 🔧 **ScrolledText state handling** - fixed the silent failure when inserting history text in read-only mode
 
-### 1.1.0 - 2026-05-08
+### 1.1.0
 
 #### Added
 - 🌐 **English/Chinese bilingual support** - full UI internationalization
@@ -419,7 +433,7 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 - 🐛 Fixed the config file path issue on first run
 - 🐛 Fixed the double-window issue at startup
 
-### 1.0.0 - 2026-05-04
+### 1.0.0
 
 #### Added
 - ✨ Server-side visual management UI (tkinter GUI)
