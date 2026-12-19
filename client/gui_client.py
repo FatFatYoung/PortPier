@@ -130,6 +130,8 @@ class Client:
         self.running = True
         self.heartbeat_interval = 15  # 保持与原版一致
         self.reconnect_interval = 15  # 重连间隔
+        self.busy_retry_interval = 35  # 服务端返回 BUSY（旧连接未超时）时的退避间隔
+        self._last_reconnect_status = ''
         self.log_callback = log_callback or (lambda msg: None)
         self.reconnect_callback = reconnect_callback or (lambda status: None)
         self.connected = False
@@ -177,6 +179,9 @@ class Client:
             if resp == 'DENIED':
                 self.log(i18n.t("log_auth_denied"))
                 raise Exception(i18n.t("log_auth_denied"))
+            elif resp == 'BUSY':
+                self.log(i18n.t("log_auth_busy"))
+                raise Exception(i18n.t("log_auth_busy"))
             elif resp != 'OK':
                 self.log(i18n.t("log_auth_unknown", resp=resp))
                 raise Exception(i18n.t("log_auth_unknown", resp=resp))
@@ -217,14 +222,15 @@ class Client:
             self.reconnect_task = loop.create_task(self._reconnect_loop())
 
     async def _reconnect_loop(self):
-        """重连循环：每15秒尝试重连一次（支持快速响应用户断开）"""
+        """重连循环：按重连间隔尝试重连，收到 BUSY 时退避等待，收到 DENIED 时停止重连"""
         try:
             while self.running and not self.user_disconnected and not self.connected:
-                self.log(i18n.t("log_reconnect_wait", delay=self.reconnect_interval))
+                delay = self.busy_retry_interval if self._last_reconnect_status == 'busy' else self.reconnect_interval
+                self.log(i18n.t("log_reconnect_wait", delay=delay))
                 self.reconnect_callback("reconnecting")
                 
                 # 分段等待，每秒检查一次用户是否主动断开
-                for _ in range(self.reconnect_interval):
+                for _ in range(delay):
                     if not self.running or self.user_disconnected:
                         return
                     await asyncio.sleep(1)
@@ -247,6 +253,7 @@ class Client:
                 success = await self._try_reconnect()
                 
                 if success:
+                    self._last_reconnect_status = 'ok'
                     self.log(i18n.t("log_reconnect_ok"))
                     self.reconnecting = False
                     self.reconnect_callback("connected")
@@ -254,6 +261,8 @@ class Client:
                     asyncio.create_task(self._heartbeat())
                     asyncio.create_task(self._read_loop())
                     return
+                elif self._last_reconnect_status == 'denied':
+                    break
                 else:
                     self.log(i18n.t("log_reconnect_fail"))
         except asyncio.CancelledError:
@@ -300,13 +309,41 @@ class Client:
             resp = await self.reader.readline()
             resp = resp.decode().strip()
             
-            if resp == 'DENIED':
+            if resp == 'BUSY':
+                self._last_reconnect_status = 'busy'
+                self.log(i18n.t("log_reconnect_busy"))
+                self.writer.close()
+                try:
+                    await self.writer.wait_closed()
+                except Exception:
+                    pass
+                self.writer = None
+                self.reader = None
+                return False
+            elif resp == 'DENIED':
+                self._last_reconnect_status = 'denied'
                 self.log(i18n.t("log_reconnect_auth_denied"))
+                self.writer.close()
+                try:
+                    await self.writer.wait_closed()
+                except Exception:
+                    pass
+                self.writer = None
+                self.reader = None
                 return False
             elif resp != 'OK':
+                self._last_reconnect_status = 'error'
                 self.log(i18n.t("log_reconnect_auth_unknown", resp=resp))
+                self.writer.close()
+                try:
+                    await self.writer.wait_closed()
+                except Exception:
+                    pass
+                self.writer = None
+                self.reader = None
                 return False
             
+            self._last_reconnect_status = 'ok'
             self.connected = True
             
             # 重新同步规则

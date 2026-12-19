@@ -444,11 +444,14 @@ class ClientHandler:
         self.log_callback = log_callback or (lambda msg: None)
         self.refresh_callback = refresh_callback or (lambda: None)
         self.connected = True
+        self.heartbeat_timeout = CLIENT_HEARTBEAT_TIMEOUT
+        self.last_seen = time.monotonic()
         # 运行配置快照（max_packet_size / trusted_proxies 等），_read_loop 与访客链路依赖
         self.config = load_config()
 
-    async def start(self):
-        self.read_task = asyncio.create_task(self._read_loop())
+    async def start(self, initial_buffer=b''):
+        self.last_seen = time.monotonic()
+        self.read_task = asyncio.create_task(self._read_loop(initial_buffer=initial_buffer))
         self.log_callback(i18n.t("log_client_connected", client_id=self.client_id), 'success')
         self.refresh_callback()
 
@@ -698,14 +701,26 @@ class ClientHandler:
         # 两个协程都结束后再清理队列
         self.stream_queues.pop(stream_id, None)
 
-    async def _read_loop(self):
-        buffer = b''
+    async def _read_loop(self, initial_buffer=b''):
+        buffer = initial_buffer or b''
         try:
             while True:
-                data = await self.reader.read(65536)
+                try:
+                    data = await asyncio.wait_for(
+                        self.reader.read(65536),
+                        timeout=self.heartbeat_timeout,
+                    )
+                except asyncio.TimeoutError:
+                    self.log_callback(
+                        i18n.t("log_client_timeout", client_id=self.client_id,
+                               timeout=int(self.heartbeat_timeout)),
+                        'warning',
+                    )
+                    break
                 if not data:
                     self.log_callback(i18n.t("log_client_disconnected", client_id=self.client_id), 'warning')
                     break
+                self.last_seen = time.monotonic()
                 buffer += data
                 while True:
                     stream_id, packet_data, remaining = decode_packet(
@@ -762,6 +777,7 @@ class ClientHandler:
             self.refresh_callback()
 
 # ---------- 全局状态 ----------
+CLIENT_HEARTBEAT_TIMEOUT = 45.0  # 应用层心跳超时（客户端默认 15s 一次，3 个周期无包即判定半开并清理）
 online_clients = {}
 control_server = None
 
@@ -1888,6 +1904,8 @@ class ServerGUI:
     async def _start_control_server(self, port):
         """启动控制服务器"""
         async def handle_client(reader, writer):
+            client_id = None
+            handler = None
             try:
                 # 获取客户端 IP
                 peername = writer.get_extra_info('peername')
@@ -1935,7 +1953,18 @@ class ServerGUI:
                     writer.close()
                     self.log(i18n.t("log_token_error", client_id=client_id), 'error')
                     return
-                    
+                
+                # 如果同一客户端已在线，拒绝新连接（独占安全设计：绝不踢掉活跃旧连接）
+                # 返回 BUSY 与认证失败 DENIED 区分，且兼容旧客户端（旧客户端对非 OK 均视为拒绝）
+                old_handler = online_clients.get(client_id)
+                if old_handler:
+                    writer.write(b'BUSY\n')
+                    await writer.drain()
+                    writer.close()
+                    self.log(i18n.t("log_client_already_online", client_id=client_id), 'warning')
+                    return
+                
+                # 全部校验通过后再回复 OK
                 writer.write(b'OK\n')
                 await writer.drain()
                 
@@ -1947,15 +1976,6 @@ class ServerGUI:
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15)
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5)
                 
-                # 如果同一客户端已在线，拒绝新连接（独占模式）
-                old_handler = online_clients.get(client_id)
-                if old_handler:
-                    writer.write(b'DENIED\n')
-                    await writer.drain()
-                    writer.close()
-                    self.log(i18n.t("log_client_already_online", client_id=client_id), 'warning')
-                    return
-                
                 # 创建处理器
                 handler = ClientHandler(reader, writer, client_id, 
                                        log_callback=self.log,
@@ -1964,7 +1984,12 @@ class ServerGUI:
                 
                 # 先读取同步规则（在启动 _read_loop 之前）
                 initial_buffer = b''
-                data = await reader.read(65536)
+                try:
+                    data = await asyncio.wait_for(reader.read(65536), timeout=handler.heartbeat_timeout)
+                except asyncio.TimeoutError:
+                    self.log(i18n.t("log_client_timeout", client_id=client_id,
+                                    timeout=int(handler.heartbeat_timeout)), 'warning')
+                    return
                 if data:
                     initial_buffer = data
                     # 处理所有数据包
@@ -1988,8 +2013,8 @@ class ServerGUI:
                             except Exception as e:
                                 self.log(i18n.t("log_parse_rule_error", error=str(e)), 'error')
                 
-                # 启动读取循环（在读取同步规则之后）
-                await handler.start()
+                # 启动读取循环（在读取同步规则之后，透传剩余缓冲）
+                await handler.start(initial_buffer=initial_buffer)
                 
                 # 等待读取任务完成（保持连接），参照原始 server.py
                 if handler.read_task:
@@ -1999,11 +2024,12 @@ class ServerGUI:
                 self.log(i18n.t("log_handle_client_error", error=str(e)), 'error')
             finally:
                 # 客户端断开时，从在线列表中移除，允许后续重连
-                if client_id in online_clients and online_clients[client_id] is handler:
+                if client_id and client_id in online_clients and online_clients[client_id] is handler:
                     del online_clients[client_id]
                     self.log(i18n.t("log_client_offline", client_id=client_id), 'warning')
                 # 停止 handler，释放资源
-                await handler.stop()
+                if handler is not None:
+                    await handler.stop()
         
         # 创建 socket 并设置 SO_REUSEADDR
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
