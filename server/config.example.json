@@ -7,5 +7,10 @@
   "client_ip_blacklist": "",
   "visitor_ip_whitelist": "",
   "visitor_ip_blacklist": "",
-  "visitor_redirect_url": ""
+  "visitor_redirect_url": "",
+  "trusted_proxies": "",
+  "tls_enabled": false,
+  "tls_certfile": "",
+  "tls_keyfile": "",
+  "max_packet_size": 1048576
 }

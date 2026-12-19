@@ -144,7 +144,7 @@ Click the language button in the top-right corner of the UI to switch between Ch
 
 ### Q: Connection drops?
 
-The client reconnects automatically; just wait.
+The client reconnects automatically; just wait. The server clears half-open sessions after a 45s heartbeat timeout, and if a duplicate connection hits `BUSY`, the client backs off 35s before retrying.
 
 ## 🛡️ Security
 
@@ -222,7 +222,7 @@ The client reconnects automatically; just wait.
 ```
    Client                     Server
    │                          │
-   │  1. TCP connect          │
+   │  1. TCP / TLS connect    │
    │ ────────────────────────>│
    │                          │
    │  2. Send client_id       │
@@ -232,13 +232,20 @@ The client reconnects automatically; just wait.
    │ ────────────────────────>│
    │                          │
    │  4. Auth result          │
+   │     (OK / BUSY / DENIED) │
    │ <────────────────────────│
    │                          │
-   │  5. Send rules           │
+   │  5. Sync rules           │
+   │     (+ client_conn_id)   │
    │ ────────────────────────>│
    │                          │
-   │  6. Keepalive heartbeat  │
-   │ <───────────────────────>│
+   │  6. Server hello         │
+   │     (conn_id, optional)  │
+   │ <────────────────────────│
+   │                          │
+   │  7. Heartbeat (15s)      │
+   │     (45s server timeout) │
+   │ ────────────────────────>│
 ```
 
 #### 2. Data Forwarding Flow
@@ -316,9 +323,12 @@ The client reconnects automatically; just wait.
 
 #### Control Message Format
 
+- Empty payload (`stream_id=0`, 0 bytes): heartbeat ping (client every 15s; server clears idle/half-open sessions after 45s)
+- JSON payload (`stream_id=0`):
+
 ```json
 {
-  "action": "add|remove|pong",
+  "action": "sync|add|remove|hello|pong|rule_added|rule_removed",
   "public_port": 80,
   "target_host": "127.0.0.1",
   "target_port": 8080
