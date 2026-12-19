@@ -1068,30 +1068,44 @@ class ServerGUI:
         tab = Frame(self.notebook, bg=self.colors['white'])
         self.notebook.add(tab, text=i18n.t("tab_settings"))
         
-        # 设置内容 - 使用 Canvas + Scrollbar 实现滚动
+        # 设置内容 - 使用 Canvas + Scrollbar 实现滚动，宽度自适应父容器防止右侧输入框被截断
         canvas = Canvas(tab, bg=self.colors['white'], highlightthickness=0)
         scrollbar = Scrollbar(tab, orient=VERTICAL, command=canvas.yview)
         scrollable_frame = Frame(canvas, bg=self.colors['white'])
         
-        scrollable_frame.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
+        canvas_window = canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
         
-        canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        def _on_frame_configure(_event):
+            canvas.configure(scrollregion=canvas.bbox("all"))
+        
+        def _on_canvas_configure(event):
+            canvas.itemconfig(canvas_window, width=event.width)
+        
+        scrollable_frame.bind("<Configure>", _on_frame_configure)
+        canvas.bind("<Configure>", _on_canvas_configure)
         canvas.configure(yscrollcommand=scrollbar.set)
         
-        # 绑定鼠标滚轮
+        # 仅在鼠标悬停在本设置画布上时响应滚轮，避免重复 bind_all 干扰其他标签页
         def _on_mousewheel(event):
             canvas.yview_scroll(int(-1*(event.delta/120)), "units")
         
-        canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        def _bind_wheel(_event):
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+        
+        def _unbind_wheel(_event):
+            canvas.unbind_all("<MouseWheel>")
+        
+        canvas.bind("<Enter>", _bind_wheel)
+        canvas.bind("<Leave>", _unbind_wheel)
+        scrollable_frame.bind("<Enter>", _bind_wheel)
+        scrollable_frame.bind("<Leave>", _unbind_wheel)
         
         scrollbar.pack(side=RIGHT, fill=Y)
         canvas.pack(side=LEFT, fill=BOTH, expand=True)
         
         content = Frame(scrollable_frame, bg=self.colors['white'])
-        content.pack(fill=BOTH, expand=True, padx=20, pady=20)
+        content.pack(fill=BOTH, expand=True, padx=15, pady=15)
+        content.columnconfigure(1, weight=1)
         
         # 服务器端口设置
         Label(content, text=i18n.t("settings_title"), font=('Microsoft YaHei UI', 12, 'bold'),
@@ -1101,13 +1115,13 @@ class ServerGUI:
               bg=self.colors['white']).grid(row=1, column=0, sticky=W, pady=5)
         self.control_port_var = StringVar(value="8024")
         Entry(content, textvariable=self.control_port_var, font=('Microsoft YaHei UI', 10),
-              width=20).grid(row=1, column=1, sticky=W, padx=10)
+              width=16).grid(row=1, column=1, sticky=EW, padx=(10, 0), pady=5)
         
         Label(content, text=i18n.t("global_port_range"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=2, column=0, sticky=W, pady=5)
         self.global_ports_var = StringVar()
         Entry(content, textvariable=self.global_ports_var, font=('Microsoft YaHei UI', 10),
-              width=30).grid(row=2, column=1, sticky=W, padx=10)
+              width=22).grid(row=2, column=1, sticky=EW, padx=(10, 0), pady=5)
         
         # 修改密码
         Label(content, text="", bg=self.colors['white']).grid(row=3, column=0, pady=10)
@@ -1119,19 +1133,19 @@ class ServerGUI:
               bg=self.colors['white']).grid(row=5, column=0, sticky=W, pady=5)
         self.current_password_var = StringVar()
         Entry(content, textvariable=self.current_password_var, font=('Microsoft YaHei UI', 10),
-              width=30, show='*').grid(row=5, column=1, sticky=W, padx=10)
+              width=22, show='*').grid(row=5, column=1, sticky=EW, padx=(10, 0), pady=5)
         
         Label(content, text=i18n.t("new_password"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=6, column=0, sticky=W, pady=5)
         self.new_password_var = StringVar()
         Entry(content, textvariable=self.new_password_var, font=('Microsoft YaHei UI', 10),
-              width=30, show='*').grid(row=6, column=1, sticky=W, padx=10)
+              width=22, show='*').grid(row=6, column=1, sticky=EW, padx=(10, 0), pady=5)
         
         Label(content, text=i18n.t("confirm_password"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=7, column=0, sticky=W, pady=5)
         self.confirm_password_var = StringVar()
         Entry(content, textvariable=self.confirm_password_var, font=('Microsoft YaHei UI', 10),
-              width=30, show='*').grid(row=7, column=1, sticky=W, padx=10)
+              width=22, show='*').grid(row=7, column=1, sticky=EW, padx=(10, 0), pady=5)
         
         # IP 访问控制
         Label(content, text="", bg=self.colors['white']).grid(row=9, column=0, pady=5)
@@ -1143,47 +1157,55 @@ class ServerGUI:
               bg=self.colors['white']).grid(row=11, column=0, sticky=W, pady=5)
         self.client_ip_whitelist_var = StringVar()
         Entry(content, textvariable=self.client_ip_whitelist_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=11, column=1, sticky=W, padx=10)
+              width=22).grid(row=11, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
         Label(content, text=i18n.t("ip_whitelist_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=12, column=1, sticky=W, padx=10)
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=12, column=0, columnspan=2, sticky=EW, pady=(0, 4))
         
         # 客户端IP黑名单
         Label(content, text=i18n.t("client_ip_blacklist"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=13, column=0, sticky=W, pady=5)
         self.client_ip_blacklist_var = StringVar()
         Entry(content, textvariable=self.client_ip_blacklist_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=13, column=1, sticky=W, padx=10)
+              width=22).grid(row=13, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
         Label(content, text=i18n.t("ip_blacklist_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=14, column=1, sticky=W, padx=10)
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=14, column=0, columnspan=2, sticky=EW, pady=(0, 4))
         
         # 访客IP白名单
         Label(content, text=i18n.t("visitor_ip_whitelist"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=15, column=0, sticky=W, pady=5)
         self.visitor_ip_whitelist_var = StringVar()
         Entry(content, textvariable=self.visitor_ip_whitelist_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=15, column=1, sticky=W, padx=10)
+              width=22).grid(row=15, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
         Label(content, text=i18n.t("ip_whitelist_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=16, column=1, sticky=W, padx=10)
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=16, column=0, columnspan=2, sticky=EW, pady=(0, 4))
         
         # 访客IP黑名单
         Label(content, text=i18n.t("visitor_ip_blacklist"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=17, column=0, sticky=W, pady=5)
         self.visitor_ip_blacklist_var = StringVar()
         Entry(content, textvariable=self.visitor_ip_blacklist_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=17, column=1, sticky=W, padx=10)
+              width=22).grid(row=17, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
         Label(content, text=i18n.t("ip_blacklist_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=18, column=1, sticky=W, padx=10)
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=18, column=0, columnspan=2, sticky=EW, pady=(0, 4))
         
         # 访客拒绝跳转URL
         Label(content, text=i18n.t("visitor_redirect_url"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=19, column=0, sticky=W, pady=5)
         self.visitor_redirect_url_var = StringVar()
         Entry(content, textvariable=self.visitor_redirect_url_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=19, column=1, sticky=W, padx=10)
+              width=22).grid(row=19, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
         Label(content, text=i18n.t("redirect_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=20, column=1, sticky=W, padx=10)
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=20, column=0, columnspan=2, sticky=EW, pady=(0, 4))
         
-        # 保存按钮
+        # 可信代理
+        Label(content, text=i18n.t("trusted_proxies"), font=('Microsoft YaHei UI', 10),
+              bg=self.colors['white']).grid(row=21, column=0, sticky=W, pady=5)
+        self.trusted_proxies_var = StringVar()
+        Entry(content, textvariable=self.trusted_proxies_var, font=('Microsoft YaHei UI', 10),
+              width=22).grid(row=21, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
+        Label(content, text=i18n.t("trusted_proxies_hint"), font=('Microsoft YaHei UI', 8),
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=22, column=0, columnspan=2, sticky=EW, pady=(0, 4))
+        
         # TLS 加密
         Label(content, text=i18n.t("tls_title"), font=('Microsoft YaHei UI', 12, 'bold'),
               bg=self.colors['white'], fg=self.colors['text']).grid(row=23, column=0, columnspan=2, sticky=W, pady=(15, 5))
@@ -1194,23 +1216,15 @@ class ServerGUI:
               bg=self.colors['white']).grid(row=25, column=0, sticky=W, pady=5)
         self.tls_certfile_var = StringVar()
         Entry(content, textvariable=self.tls_certfile_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=25, column=1, sticky=W, padx=10)
+              width=22).grid(row=25, column=1, sticky=EW, padx=(10, 0), pady=5)
         Label(content, text=i18n.t("tls_keyfile"), font=('Microsoft YaHei UI', 10),
               bg=self.colors['white']).grid(row=26, column=0, sticky=W, pady=5)
         self.tls_keyfile_var = StringVar()
         Entry(content, textvariable=self.tls_keyfile_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=26, column=1, sticky=W, padx=10)
+              width=22).grid(row=26, column=1, sticky=EW, padx=(10, 0), pady=(5, 0))
         Label(content, text=i18n.t("tls_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=27, column=1, sticky=W, padx=10)
+              bg=self.colors['white'], fg='#999', anchor=W).grid(row=27, column=0, columnspan=2, sticky=EW, pady=(0, 4))
         btn_frame = Frame(content, bg=self.colors['white'])
-        # 可信代理（仅这些来源的 XFF 头可信）
-        Label(content, text=i18n.t("trusted_proxies"), font=('Microsoft YaHei UI', 10),
-              bg=self.colors['white']).grid(row=21, column=0, sticky=W, pady=5)
-        self.trusted_proxies_var = StringVar()
-        Entry(content, textvariable=self.trusted_proxies_var, font=('Microsoft YaHei UI', 10),
-              width=40).grid(row=21, column=1, sticky=W, padx=10)
-        Label(content, text=i18n.t("trusted_proxies_hint"), font=('Microsoft YaHei UI', 8),
-              bg=self.colors['white'], fg='#999').grid(row=22, column=1, sticky=W, padx=10)
         btn_frame.grid(row=28, column=0, columnspan=2, pady=20)
         
         Button(btn_frame, text=i18n.t("btn_save_settings"), bg=self.colors['success'], fg='white',
