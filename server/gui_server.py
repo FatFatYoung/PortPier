@@ -920,14 +920,34 @@ class ServerGUI:
         main_container = Frame(self.root, bg=self.colors['bg'])
         main_container.pack(fill=BOTH, expand=True, padx=10, pady=10)
         
-        # 左侧管理面板（固定宽度）
-        left_panel = Frame(main_container, bg=self.colors['white'], relief=RAISED, bd=1, width=480)
-        left_panel.pack(side=LEFT, fill=Y, padx=(0, 5))
-        left_panel.pack_propagate(False)  # 保持固定宽度
+        # 可拖动分隔条：左侧管理面板与右侧日志面板自由调宽
+        self._paned = PanedWindow(
+            main_container,
+            orient=HORIZONTAL,
+            sashwidth=6,
+            sashrelief=RAISED,
+            bg='#d0d7de',
+            bd=0,
+            opaqueresize=True,
+        )
+        self._paned.pack(fill=BOTH, expand=True)
         
-        # 右侧日志面板（占据剩余空间）
-        right_panel = Frame(main_container, bg=self.colors['white'], relief=RAISED, bd=1)
-        right_panel.pack(side=RIGHT, fill=BOTH, expand=True, padx=(5, 0))
+        init_left_w = getattr(self, '_left_panel_width', 520)
+        left_panel = Frame(self._paned, bg=self.colors['white'], relief=RAISED, bd=1, width=init_left_w)
+        right_panel = Frame(self._paned, bg=self.colors['white'], relief=RAISED, bd=1)
+        
+        self._paned.add(left_panel, minsize=420, width=init_left_w, stretch='never')
+        self._paned.add(right_panel, minsize=300, stretch='always')
+        
+        def _on_sash_moved(event):
+            try:
+                sash_x, _ = self._paned.sash_coord(0)
+                if sash_x >= 420:
+                    self._left_panel_width = sash_x
+            except Exception:
+                pass
+        
+        self._paned.bind('<ButtonRelease-1>', _on_sash_moved)
         
         # 创建左侧内容
         self._create_left_panel(left_panel)
