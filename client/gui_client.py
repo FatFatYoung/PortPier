@@ -4,6 +4,7 @@ TCP port mapping client with GUI interface
 Supports Chinese and English languages
 """
 import asyncio
+import collections
 import sys
 import json
 import os
@@ -138,29 +139,100 @@ class Client:
         self.user_disconnected = False  # 是否用户主动断开
         self.reconnecting = False  # 是否正在重连
         self.reconnect_task = None  # 重连任务
+        self.read_task = None  # 当前连接读取任务
+        self.heartbeat_task = None  # 当前连接心跳任务
+        self._write_lock = asyncio.Lock()
+        # 连接代际隔离（防止旧连接残留协程误杀/篡改新连接状态）
+        self._conn_seq = 0
+        self.current_conn_id = 0
+        self._conn_server_id = None
+        self._conn_peer = ''
+        self._conn_started_at = ''
+        self._last_rx_at = ''
+        self._last_tx_at = ''
+        self._hb_ring = collections.deque(maxlen=16)
 
     def log(self, msg):
         timestamp = datetime.now().strftime('%H:%M:%S')
         self.log_callback(f"[{timestamp}] {msg}")
+
+    def _next_conn_id(self, writer):
+        """分配新连接代际号并重置单连接诊断字段。"""
+        self._conn_seq += 1
+        conn_id = self._conn_seq
+        self.current_conn_id = conn_id
+        self._conn_server_id = None
+        peername = writer.get_extra_info('peername') if writer else None
+        self._conn_peer = f"{peername[0]}:{peername[1]}" if peername else ''
+        now_str = datetime.now().strftime('%H:%M:%S')
+        self._conn_started_at = now_str
+        self._last_rx_at = now_str
+        self._last_tx_at = now_str
+        self._hb_ring.clear()
+        return conn_id
+
+    def _conn_tag(self, conn_id):
+        if self._conn_server_id is not None:
+            return f"{conn_id}/srv:{self._conn_server_id}"
+        return str(conn_id)
+
+    def _record_hb(self, event, detail=''):
+        ts = datetime.now().strftime('%H:%M:%S')
+        item = f"{ts}:{event}" if not detail else f"{ts}:{event}({detail})"
+        self._hb_ring.append(item)
+
+    def _hb_tail_str(self, n=6):
+        if not self._hb_ring:
+            return '-'
+        return ','.join(list(self._hb_ring)[-n:])
+
+    async def _cancel_conn_tasks(self):
+        """取消并等待上一轮连接的 read/heartbeat/stream 任务退出，确保旧协程不误伤新连接。"""
+        cur = asyncio.current_task()
+        tasks = []
+        for t in (self.heartbeat_task, self.read_task):
+            if t and not t.done() and t is not cur:
+                t.cancel()
+                tasks.append(t)
+        self.heartbeat_task = None
+        self.read_task = None
+        for t in list(self.stream_tasks.values()):
+            if t and not t.done() and t is not cur:
+                t.cancel()
+                tasks.append(t)
+        self.stream_tasks.clear()
+        self.stream_queues.clear()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     async def connect(self):
         host = self.config['server_host']
         port = self.config['server_port']
         self.log(i18n.t("log_connect_server", host=host, port=port))
         try:
+            await self._cancel_conn_tasks()
+            if self.writer:
+                try:
+                    self.writer.close()
+                    await self.writer.wait_closed()
+                except Exception:
+                    pass
+                self.writer = None
+                self.reader = None
+
             # 添加连接超时（30秒）
             ssl_ctx = None
             if self.config.get('tls_enabled'):
                 ssl_ctx = build_client_ssl_context(
                     self.config.get('tls_ca_file', ''),
                     bool(self.config.get('tls_insecure_skip_verify', False)))
-            self.reader, self.writer = await asyncio.wait_for(
+            reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(host, port, ssl=ssl_ctx),
                 timeout=30
             )
             
             # 开启 TCP Keepalive，防止云平台 NAT 网关超时断开
-            sock = self.writer.get_extra_info('socket')
+            sock = writer.get_extra_info('socket')
             if sock:
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)   # 空闲 60 秒后开始探测
@@ -168,29 +240,34 @@ class Client:
                 sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5)     # 连续 5 次失败后断开
             
             # 原逻辑：分两行发送 client_id 和 token
-            self.writer.write(f"{self.config['client_id']}\n".encode())
-            await self.writer.drain()
-            self.writer.write(f"{self.config['token']}\n".encode())
-            await self.writer.drain()
+            writer.write(f"{self.config['client_id']}\n".encode())
+            await writer.drain()
+            writer.write(f"{self.config['token']}\n".encode())
+            await writer.drain()
             
-            resp = await self.reader.readline()
-            resp = resp.decode().strip()
+            resp = (await reader.readline()).decode().strip()
             
             if resp == 'DENIED':
+                writer.close()
                 self.log(i18n.t("log_auth_denied"))
                 raise Exception(i18n.t("log_auth_denied"))
             elif resp == 'BUSY':
+                writer.close()
                 self.log(i18n.t("log_auth_busy"))
                 raise Exception(i18n.t("log_auth_busy"))
             elif resp != 'OK':
+                writer.close()
                 self.log(i18n.t("log_auth_unknown", resp=resp))
                 raise Exception(i18n.t("log_auth_unknown", resp=resp))
             
+            conn_id = self._next_conn_id(writer)
+            self.reader = reader
+            self.writer = writer
             self.log(i18n.t("log_auth_ok"))
             self.connected = True
             
             # 原逻辑：同步规则到服务端
-            await self._sync_rules()
+            await self._sync_rules(writer=writer, conn_id=conn_id)
             
             # 显示规则
             for rule in self.rules:
@@ -199,17 +276,24 @@ class Client:
                 target_port = rule.get('target_port', '')
                 self.log(i18n.t("log_sync_rule", port=pub_port, host=target_host, target_port=target_port))
             
-            asyncio.create_task(self._heartbeat())
-            asyncio.create_task(self._read_loop())
+            self.heartbeat_task = asyncio.create_task(self._heartbeat(conn_id, writer))
+            self.read_task = asyncio.create_task(self._read_loop(conn_id, reader))
             return True
         except Exception as e:
             self.log(i18n.t("log_connect_error", error=str(e)))
             self.connected = False
+            if self.writer:
+                try:
+                    self.writer.close()
+                except Exception:
+                    pass
+                self.writer = None
+                self.reader = None
             return False
 
-    async def _sync_rules(self):
+    async def _sync_rules(self, writer=None, conn_id=None):
         msg = {"action": "sync", "rules": self.rules}
-        await self._send_control(json.dumps(msg).encode())
+        await self._send_control(json.dumps(msg).encode(), conn_id=conn_id, writer=writer)
         self.log(i18n.t("log_sync_done"))
 
     def _start_reconnect(self):
@@ -241,25 +325,29 @@ class Client:
                 
                 self.log(i18n.t("log_reconnect_trying"))
                 
-                # 清理旧连接
+                # 清理旧连接与旧协程，避免旧 task 误伤新连接
+                await self._cancel_conn_tasks()
                 if self.writer:
                     try:
                         self.writer.close()
                         await self.writer.wait_closed()
-                    except:
+                    except Exception:
                         pass
+                    self.writer = None
+                    self.reader = None
                 
-                # 尝试重新连接
-                success = await self._try_reconnect()
+                # 尝试重新连接（仅在应用层收到 OK 并完成规则同步后才算成功）
+                res = await self._try_reconnect()
                 
-                if success:
+                if res:
+                    conn_id, new_reader, new_writer = res
                     self._last_reconnect_status = 'ok'
                     self.log(i18n.t("log_reconnect_ok"))
                     self.reconnecting = False
                     self.reconnect_callback("connected")
-                    # 重新启动心跳和读取循环
-                    asyncio.create_task(self._heartbeat())
-                    asyncio.create_task(self._read_loop())
+                    # 启动绑定到本次 conn_id 的心跳和读取循环
+                    self.heartbeat_task = asyncio.create_task(self._heartbeat(conn_id, new_writer))
+                    self.read_task = asyncio.create_task(self._read_loop(conn_id, new_reader))
                     return
                 elif self._last_reconnect_status == 'denied':
                     break
@@ -343,13 +431,15 @@ class Client:
                 self.reader = None
                 return False
             
-            self._last_reconnect_status = 'ok'
+            conn_id = self._next_conn_id(writer)
+            self.reader = reader
+            self.writer = writer
             self.connected = True
             
-            # 重新同步规则
-            await self._sync_rules()
+            # 重新同步规则（绑定到本次新连接）
+            await self._sync_rules(writer=writer, conn_id=conn_id)
             
-            return True
+            return (conn_id, reader, writer)
         except asyncio.TimeoutError:
             self.log(i18n.t("log_reconnect_timeout"))
             return False
@@ -374,46 +464,95 @@ class Client:
         await self._send_control(json.dumps(msg).encode())
         self.log(i18n.t("log_del_rule", port=public_port))
 
-    async def _send_control(self, data):
-        if self.writer and not self.writer.is_closing():
+    async def _send_control(self, data, conn_id=None, writer=None):
+        if conn_id is not None and conn_id != self.current_conn_id:
+            return False
+        async with self._write_lock:
+            if conn_id is not None and conn_id != self.current_conn_id:
+                return False
+            w = writer if writer is not None else self.writer
+            if not w or w is not self.writer or w.is_closing():
+                return False
             packet = encode_packet(0, data)
-            self.writer.write(packet)
-            await self.writer.drain()
+            w.write(packet)
+            await w.drain()
+            now_str = datetime.now().strftime('%H:%M:%S')
+            self._last_tx_at = now_str
+            if data == b'':
+                self._record_hb('TX')
+            return True
 
-    async def _heartbeat(self):
-        """定期发送空包（ping）保持连接，并检测连接状态"""
-        while self.running and self.writer and not self.writer.is_closing():
+    async def _heartbeat(self, conn_id, writer):
+        """定期发送空包（ping）保持连接，并检测连接状态（绑定指定 conn_id 与 writer）"""
+        while (
+            self.running
+            and self.connected
+            and conn_id == self.current_conn_id
+            and self.writer is writer
+            and not writer.is_closing()
+        ):
             await asyncio.sleep(self.heartbeat_interval)
+            if (
+                not self.running
+                or not self.connected
+                or conn_id != self.current_conn_id
+                or self.writer is not writer
+            ):
+                break
             try:
-                await self._send_control(b'')
-                # 心跳包不显示日志，避免刷屏
-            except (ConnectionResetError, BrokenPipeError):
-                self.log(i18n.t("log_heartbeat_fail"))
+                await self._send_control(b'', conn_id=conn_id, writer=writer)
+            except (ConnectionResetError, BrokenPipeError, OSError) as e:
+                if conn_id != self.current_conn_id:
+                    break
+                errno_val = getattr(e, 'errno', None)
+                reason = f"HB_TX_FAIL(errno={errno_val})" if errno_val else f"HB_TX_FAIL({type(e).__name__})"
+                self._record_hb('TX_ERR', str(errno_val or type(e).__name__))
+                self.log(
+                    f"{i18n.t('log_heartbeat_fail')} | reason={reason}, conn_id={self._conn_tag(conn_id)}, "
+                    f"last_rx={self._last_rx_at or '-'}, last_tx={self._last_tx_at or '-'}, "
+                    f"peer={self._conn_peer or '-'}, hb={self._hb_tail_str()}"
+                )
                 self.connected = False
-                # 被动断开，触发重连
                 if not self.user_disconnected:
                     self._start_reconnect()
                 break
             except Exception as e:
+                if conn_id != self.current_conn_id:
+                    break
+                self._record_hb('ERR', type(e).__name__)
                 self.log(i18n.t("log_heartbeat_error", error=str(e)))
                 self.connected = False
-                # 被动断开，触发重连
                 if not self.user_disconnected:
                     self._start_reconnect()
                 break
 
-    async def _read_loop(self):
+    async def _read_loop(self, conn_id, reader):
         buffer = b''
         try:
-            while self.running:
-                data = await self.reader.read(65536)
-                if not data:
-                    self.log(i18n.t("log_server_disconnected"))
-                    self.connected = False
-                    # 被动断开，触发重连
-                    if not self.user_disconnected:
-                        self._start_reconnect()
+            while self.running and conn_id == self.current_conn_id:
+                data = await reader.read(65536)
+                if conn_id != self.current_conn_id:
                     break
+                if not data:
+                    self._record_hb('FIN')
+                    if self.connected:
+                        self.log(
+                            i18n.t(
+                                "log_server_disconnected",
+                                reason="FIN(EOF)",
+                                conn_id=self._conn_tag(conn_id),
+                                last_rx=self._last_rx_at or '-',
+                                last_tx=self._last_tx_at or '-',
+                                peer=self._conn_peer or '-',
+                                hb_recent=self._hb_tail_str(),
+                            )
+                        )
+                        self.connected = False
+                        if not self.user_disconnected:
+                            self._start_reconnect()
+                    break
+                now_str = datetime.now().strftime('%H:%M:%S')
+                self._last_rx_at = now_str
                 buffer += data
                 while True:
                     stream_id, packet_data, remaining = decode_packet(
@@ -421,18 +560,21 @@ class Client:
                     if stream_id is None:
                         break
                     if stream_id == 0:
-                        # 控制消息，处理心跳响应
+                        # 控制消息，处理服务端 conn_id 下发与响应
                         try:
                             if packet_data:
                                 msg = json.loads(packet_data.decode())
                                 action = msg.get('action')
-                                if action == 'pong':
-                                    pass  # 心跳响应，静默处理
+                                if action == 'hello':
+                                    self._conn_server_id = msg.get('conn_id')
+                                    self._record_hb('HELLO', str(self._conn_server_id))
+                                elif action == 'pong':
+                                    self._record_hb('PONG')
                                 elif action == 'rule_added':
                                     self.log(i18n.t("log_rule_confirmed", msg=f"已添加规则 {msg.get('public_port')}"))
                                 elif action == 'rule_removed':
                                     self.log(i18n.t("log_rule_confirmed", msg=f"已删除规则 {msg.get('public_port')}"))
-                        except:
+                        except Exception:
                             pass  # 空数据包（心跳）忽略
                         buffer = remaining
                         continue
@@ -440,7 +582,7 @@ class Client:
                     if q is None:
                         q = asyncio.Queue(maxsize=STREAM_QUEUE_MAXSIZE)
                         self.stream_queues[stream_id] = q
-                        task = asyncio.create_task(self._handle_stream(stream_id, q))
+                        task = asyncio.create_task(self._handle_stream(stream_id, q, conn_id))
                         self.stream_tasks[stream_id] = task
                     # 空数据包表示流结束，发送 None 通知
                     if packet_data:
@@ -448,33 +590,54 @@ class Client:
                     else:
                         await q.put(None)
                     buffer = remaining
-        except (ConnectionResetError, BrokenPipeError):
-            self.log(i18n.t("log_server_disconnected"))
-            self.connected = False
-            # 被动断开，触发重连
-            if not self.user_disconnected:
-                self._start_reconnect()
+        except (ConnectionResetError, BrokenPipeError, OSError) as e:
+            if conn_id != self.current_conn_id:
+                return
+            errno_val = getattr(e, 'errno', None)
+            reason = f"RST(errno={errno_val})" if isinstance(e, ConnectionResetError) and errno_val else f"{type(e).__name__}(errno={errno_val})" if errno_val else type(e).__name__
+            self._record_hb('RST', str(errno_val or type(e).__name__))
+            if self.connected:
+                self.log(
+                    i18n.t(
+                        "log_server_disconnected",
+                        reason=reason,
+                        conn_id=self._conn_tag(conn_id),
+                        last_rx=self._last_rx_at or '-',
+                        last_tx=self._last_tx_at or '-',
+                        peer=self._conn_peer or '-',
+                        hb_recent=self._hb_tail_str(),
+                    )
+                )
+                self.connected = False
+                if not self.user_disconnected:
+                    self._start_reconnect()
         except asyncio.CancelledError:
             pass  # 取消时不输出日志
         except Exception as e:
-            self.log(i18n.t("log_read_error", error=str(e)))
-            self.connected = False
-            # 被动断开，触发重连
-            if not self.user_disconnected:
-                self._start_reconnect()
+            if conn_id != self.current_conn_id:
+                return
+            if self.connected:
+                self.log(i18n.t("log_read_error", error=str(e)))
+                self.connected = False
+                if not self.user_disconnected:
+                    self._start_reconnect()
         finally:
-            for task in self.stream_tasks.values():
-                task.cancel()
-            if self.writer:
-                try:
-                    self.writer.close()
-                    await self.writer.wait_closed()
-                except:
-                    pass
-            self.log(i18n.t("log_cleanup"))
-            self.connected = False
+            if conn_id == self.current_conn_id:
+                for task in list(self.stream_tasks.values()):
+                    task.cancel()
+                if self.writer is not None:
+                    try:
+                        self.writer.close()
+                        await self.writer.wait_closed()
+                    except Exception:
+                        pass
+                    if self.writer is not None and self.writer.is_closing():
+                        self.writer = None
+                        self.reader = None
+                self.log(i18n.t("log_cleanup"))
+                self.connected = False
 
-    async def _handle_stream(self, stream_id, queue):
+    async def _handle_stream(self, stream_id, queue, conn_id=None):
         try:
             addr_data = await queue.get()
             if not addr_data:
@@ -500,7 +663,10 @@ class Client:
                     self.log(i18n.t("log_stream_error", stream_id=stream_id, error=str(e)))
                 finally:
                     local_writer.close()
-                    await local_writer.wait_closed()
+                    try:
+                        await local_writer.wait_closed()
+                    except Exception:
+                        pass
 
             async def forward_to_server():
                 try:
@@ -508,11 +674,19 @@ class Client:
                         data = await local_reader.read(65536)
                         if not data:
                             break
+                        if conn_id is not None and conn_id != self.current_conn_id:
+                            break
+                        w = self.writer
+                        if not w or w.is_closing():
+                            break
                         packet = encode_packet(stream_id, data)
-                        self.writer.write(packet)
-                        await self.writer.drain()
-                    self.writer.write(encode_packet(stream_id, b''))
-                    await self.writer.drain()
+                        w.write(packet)
+                        await w.drain()
+                    if conn_id is None or conn_id == self.current_conn_id:
+                        w = self.writer
+                        if w and not w.is_closing():
+                            w.write(encode_packet(stream_id, b''))
+                            await w.drain()
                 except asyncio.CancelledError:
                     pass
                 except (ConnectionResetError, BrokenPipeError):
@@ -521,6 +695,8 @@ class Client:
                     self.log(i18n.t("log_stream_error", stream_id=stream_id, error=str(e)))
 
             await asyncio.gather(forward_to_local(), forward_to_server())
+        except asyncio.CancelledError:
+            pass
         except Exception as e:
             self.log(i18n.t("log_stream_error", stream_id=stream_id, error=str(e)))
         finally:
@@ -542,12 +718,16 @@ class Client:
             except asyncio.CancelledError:
                 pass
         
+        # 取消 read / heartbeat / stream 任务并关闭连接
+        await self._cancel_conn_tasks()
         if self.writer:
             try:
                 self.writer.close()
                 await self.writer.wait_closed()
-            except:
+            except Exception:
                 pass
+            self.writer = None
+            self.reader = None
         self.log(i18n.t("log_user_disconnect"))
 
 

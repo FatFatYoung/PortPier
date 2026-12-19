@@ -4,6 +4,7 @@ TCP port mapping server with GUI interface
 Supports Chinese and English languages
 """
 import asyncio
+import itertools
 import sys
 import json
 import os
@@ -432,10 +433,14 @@ class LoginDialog:
 
 # ---------- ClientHandler ----------
 class ClientHandler:
-    def __init__(self, reader, writer, client_id, log_callback=None, refresh_callback=None):
+    def __init__(self, reader, writer, client_id, log_callback=None, refresh_callback=None,
+                 conn_id=None, client_ip='unknown', client_port=0):
         self.reader = reader
         self.writer = writer
         self.client_id = client_id
+        self.conn_id = conn_id if conn_id is not None else next(_conn_id_seq)
+        self.client_ip = client_ip
+        self.client_port = client_port
         self.next_stream_id = 1
         self.stream_queues = {}
         self.read_task = None
@@ -445,12 +450,24 @@ class ClientHandler:
         self.refresh_callback = refresh_callback or (lambda: None)
         self.connected = True
         self.heartbeat_timeout = CLIENT_HEARTBEAT_TIMEOUT
+        now_str = time.strftime('%H:%M:%S')
+        self.connected_at_str = now_str
         self.last_seen = time.monotonic()
+        self.last_seen_str = now_str
+        self.recv_count = 0
+        self.write_lock = asyncio.Lock()
         # 运行配置快照（max_packet_size / trusted_proxies 等），_read_loop 与访客链路依赖
         self.config = load_config()
 
+    async def send_control(self, payload_bytes: bytes):
+        async with self.write_lock:
+            if self.writer and not self.writer.is_closing():
+                self.writer.write(encode_packet(0, payload_bytes))
+                await self.writer.drain()
+
     async def start(self, initial_buffer=b''):
         self.last_seen = time.monotonic()
+        self.last_seen_str = time.strftime('%H:%M:%S')
         self.read_task = asyncio.create_task(self._read_loop(initial_buffer=initial_buffer))
         self.log_callback(i18n.t("log_client_connected", client_id=self.client_id), 'success')
         self.refresh_callback()
@@ -712,8 +729,16 @@ class ClientHandler:
                     )
                 except asyncio.TimeoutError:
                     self.log_callback(
-                        i18n.t("log_client_timeout", client_id=self.client_id,
-                               timeout=int(self.heartbeat_timeout)),
+                        i18n.t(
+                            "log_client_timeout",
+                            client_id=self.client_id,
+                            timeout=int(self.heartbeat_timeout),
+                            conn_id=self.conn_id,
+                            connected_at=self.connected_at_str,
+                            last_seen=self.last_seen_str,
+                            recv_count=self.recv_count,
+                            peer=f"{self.client_ip}:{self.client_port}",
+                        ),
                         'warning',
                     )
                     break
@@ -721,6 +746,8 @@ class ClientHandler:
                     self.log_callback(i18n.t("log_client_disconnected", client_id=self.client_id), 'warning')
                     break
                 self.last_seen = time.monotonic()
+                self.last_seen_str = time.strftime('%H:%M:%S')
+                self.recv_count += 1
                 buffer += data
                 while True:
                     stream_id, packet_data, remaining = decode_packet(
@@ -778,6 +805,7 @@ class ClientHandler:
 
 # ---------- 全局状态 ----------
 CLIENT_HEARTBEAT_TIMEOUT = 45.0  # 应用层心跳超时（客户端默认 15s 一次，3 个周期无包即判定半开并清理）
+_conn_id_seq = itertools.count(1)
 online_clients = {}
 control_server = None
 
@@ -1907,9 +1935,10 @@ class ServerGUI:
             client_id = None
             handler = None
             try:
-                # 获取客户端 IP
+                # 获取客户端 IP 和端口
                 peername = writer.get_extra_info('peername')
-                client_ip = peername[0] if peername else 'unknown'
+                client_ip = normalize_ip(peername[0]) if peername else 'unknown'
+                client_port = peername[1] if peername else 0
                 
                 # 读取 client_id
                 raw = await reader.readline()
@@ -1961,7 +1990,16 @@ class ServerGUI:
                     writer.write(b'BUSY\n')
                     await writer.drain()
                     writer.close()
-                    self.log(i18n.t("log_client_already_online", client_id=client_id), 'warning')
+                    self.log(
+                        i18n.t(
+                            "log_client_already_online",
+                            client_id=client_id,
+                            old_conn_id=old_handler.conn_id,
+                            old_last_seen=old_handler.last_seen_str,
+                            old_peer=f"{old_handler.client_ip}:{old_handler.client_port}",
+                        ),
+                        'warning',
+                    )
                     return
                 
                 # 全部校验通过后再回复 OK
@@ -1976,10 +2014,15 @@ class ServerGUI:
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15)
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5)
                 
-                # 创建处理器
-                handler = ClientHandler(reader, writer, client_id, 
-                                       log_callback=self.log,
-                                       refresh_callback=lambda: self.root.after(0, self._refresh_online))
+                # 创建处理器（分配唯一 conn_id 隔离状态）
+                handler = ClientHandler(
+                    reader, writer, client_id,
+                    log_callback=self.log,
+                    refresh_callback=lambda: self.root.after(0, self._refresh_online),
+                    conn_id=next(_conn_id_seq),
+                    client_ip=client_ip,
+                    client_port=client_port,
+                )
                 online_clients[client_id] = handler
                 
                 # 先读取同步规则（在启动 _read_loop 之前）
@@ -1987,10 +2030,24 @@ class ServerGUI:
                 try:
                     data = await asyncio.wait_for(reader.read(65536), timeout=handler.heartbeat_timeout)
                 except asyncio.TimeoutError:
-                    self.log(i18n.t("log_client_timeout", client_id=client_id,
-                                    timeout=int(handler.heartbeat_timeout)), 'warning')
+                    self.log(
+                        i18n.t(
+                            "log_client_timeout",
+                            client_id=client_id,
+                            timeout=int(handler.heartbeat_timeout),
+                            conn_id=handler.conn_id,
+                            connected_at=handler.connected_at_str,
+                            last_seen=handler.last_seen_str,
+                            recv_count=handler.recv_count,
+                            peer=f"{handler.client_ip}:{handler.client_port}",
+                        ),
+                        'warning',
+                    )
                     return
                 if data:
+                    handler.recv_count += 1
+                    handler.last_seen = time.monotonic()
+                    handler.last_seen_str = time.strftime('%H:%M:%S')
                     initial_buffer = data
                     # 处理所有数据包
                     while initial_buffer:
@@ -2016,6 +2073,12 @@ class ServerGUI:
                 # 启动读取循环（在读取同步规则之后，透传剩余缓冲）
                 await handler.start(initial_buffer=initial_buffer)
                 
+                # 下发 conn_id 给新客户端（旧客户端会静默忽略未知 action，完全向后兼容）
+                try:
+                    await handler.send_control(json.dumps({"action": "hello", "conn_id": handler.conn_id}).encode())
+                except Exception:
+                    pass
+                
                 # 等待读取任务完成（保持连接），参照原始 server.py
                 if handler.read_task:
                     await handler.read_task
@@ -2023,10 +2086,12 @@ class ServerGUI:
             except Exception as e:
                 self.log(i18n.t("log_handle_client_error", error=str(e)), 'error')
             finally:
-                # 客户端断开时，从在线列表中移除，允许后续重连
-                if client_id and client_id in online_clients and online_clients[client_id] is handler:
-                    del online_clients[client_id]
-                    self.log(i18n.t("log_client_offline", client_id=client_id), 'warning')
+                # 客户端断开时，校验 conn_id 仅清理当前连接，避免误删新连接
+                if client_id and handler is not None:
+                    cur = online_clients.get(client_id)
+                    if cur is handler and cur.conn_id == handler.conn_id:
+                        del online_clients[client_id]
+                        self.log(i18n.t("log_client_offline", client_id=client_id), 'warning')
                 # 停止 handler，释放资源
                 if handler is not None:
                     await handler.stop()
