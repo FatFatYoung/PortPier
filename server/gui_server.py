@@ -627,10 +627,15 @@ class ClientHandler:
                 conn_queue = asyncio.Queue(maxsize=STREAM_QUEUE_MAXSIZE)
                 self.stream_queues[conn_stream_id] = conn_queue
                 
-                # 发送连接地址给客户端
+                # 发送连接地址给客户端（写锁防与控制包交叉）
                 addr_data = f"{rule['target_host']}:{rule['target_port']}".encode()
-                self.writer.write(encode_packet(conn_stream_id, addr_data))
-                await self.writer.drain()
+                async with self.write_lock:
+                    if not self.writer or self.writer.is_closing():
+                        writer.close()
+                        self.stream_queues.pop(conn_stream_id, None)
+                        return
+                    self.writer.write(encode_packet(conn_stream_id, addr_data))
+                    await self.writer.drain()
                 
                 # 处理连接（传递第一个数据包和已解析的真实访客 IP）
                 await self._handle_conn(reader, writer, conn_stream_id, conn_queue, rule, first_data, resolved_ip=visitor_ip)
@@ -656,8 +661,10 @@ class ClientHandler:
         
         if first_data:
             # 先发送第一个数据包给客户端
-            self.writer.write(encode_packet(stream_id, first_data))
-            await self.writer.drain()
+            async with self.write_lock:
+                if self.writer and not self.writer.is_closing():
+                    self.writer.write(encode_packet(stream_id, first_data))
+                    await self.writer.drain()
             
             # 解析 HTTP 头部
             try:
@@ -690,15 +697,20 @@ class ClientHandler:
                     data = await reader.read(8192)
                     if not data:
                         break
-                    self.writer.write(encode_packet(stream_id, data))
-                    await self.writer.drain()
+                    async with self.write_lock:
+                        if not self.writer or self.writer.is_closing():
+                            break
+                        self.writer.write(encode_packet(stream_id, data))
+                        await self.writer.drain()
             except:
                 pass
             finally:
                 # 通知客户端流结束
                 try:
-                    self.writer.write(encode_packet(stream_id, b''))
-                    await self.writer.drain()
+                    async with self.write_lock:
+                        if self.writer and not self.writer.is_closing():
+                            self.writer.write(encode_packet(stream_id, b''))
+                            await self.writer.drain()
                 except:
                     pass
                 # 通知 forward_client_to_user 退出（不要 pop stream_queues！）

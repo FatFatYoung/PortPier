@@ -370,6 +370,8 @@ class Client:
 
     async def _try_reconnect(self):
         """尝试单次重连（带超时，支持取消）"""
+        writer = None
+        reader = None
         try:
             host = self.config['server_host']
             port = self.config['server_port']
@@ -380,77 +382,98 @@ class Client:
                 ssl_ctx = build_client_ssl_context(
                     self.config.get('tls_ca_file', ''),
                     bool(self.config.get('tls_insecure_skip_verify', False)))
-            self.reader, self.writer = await asyncio.wait_for(
+            reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(host, port, ssl=ssl_ctx),
                 timeout=10  # 10秒连接超时
             )
             
+            # 开启 TCP Keepalive，防止云平台 NAT 网关超时断开
+            sock = writer.get_extra_info('socket')
+            if sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 60)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15)
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 5)
+            
             # 检查是否已取消
             if self.user_disconnected:
-                if self.writer:
-                    self.writer.close()
+                if writer:
+                    writer.close()
+                    try:
+                        await writer.wait_closed()
+                    except Exception:
+                        pass
                 return False
             
             # 原逻辑：分两行发送 client_id 和 token
-            self.writer.write(f"{self.config['client_id']}\n".encode())
-            await self.writer.drain()
-            self.writer.write(f"{self.config['token']}\n".encode())
-            await self.writer.drain()
+            writer.write(f"{self.config['client_id']}\n".encode())
+            await writer.drain()
+            writer.write(f"{self.config['token']}\n".encode())
+            await writer.drain()
             
-            resp = await self.reader.readline()
+            resp = await reader.readline()
             resp = resp.decode().strip()
             
             if resp == 'BUSY':
                 self._last_reconnect_status = 'busy'
                 self.log(i18n.t("log_reconnect_busy", delay=self.busy_retry_interval))
-                self.writer.close()
+                writer.close()
                 try:
-                    await self.writer.wait_closed()
+                    await writer.wait_closed()
                 except Exception:
                     pass
-                self.writer = None
-                self.reader = None
                 return False
             elif resp == 'DENIED':
                 self._last_reconnect_status = 'denied'
                 self.log(i18n.t("log_reconnect_auth_denied"))
-                self.writer.close()
+                writer.close()
                 try:
-                    await self.writer.wait_closed()
+                    await writer.wait_closed()
                 except Exception:
                     pass
-                self.writer = None
-                self.reader = None
                 return False
             elif resp != 'OK':
                 self._last_reconnect_status = 'error'
                 self.log(i18n.t("log_reconnect_auth_unknown", resp=resp))
-                self.writer.close()
+                writer.close()
                 try:
-                    await self.writer.wait_closed()
+                    await writer.wait_closed()
                 except Exception:
                     pass
-                self.writer = None
-                self.reader = None
                 return False
             
             conn_id = self._next_conn_id(writer)
             self.reader = reader
             self.writer = writer
-            self.connected = True
             
-            # 重新同步规则（绑定到本次新连接）
+            # 重新同步规则（绑定到本次新连接；成功后再标记 connected=True）
             await self._sync_rules(writer=writer, conn_id=conn_id)
             
+            self._last_reconnect_status = 'ok'
+            self.connected = True
             return (conn_id, reader, writer)
         except asyncio.TimeoutError:
+            self._last_reconnect_status = 'error'
             self.log(i18n.t("log_reconnect_timeout"))
+            if writer and not writer.is_closing():
+                writer.close()
             return False
         except asyncio.CancelledError:
             self.log(i18n.t("log_reconnect_cancel"))
+            if writer and not writer.is_closing():
+                writer.close()
             raise  # 重新抛出取消异常
         except Exception as e:
+            self._last_reconnect_status = 'error'
             self.log(i18n.t("log_reconnect_failed2", error=str(e)))
+            if writer and not writer.is_closing():
+                try:
+                    writer.close()
+                except Exception:
+                    pass
+            self.reader = None
+            self.writer = None
+            self.connected = False
             return False
 
     async def add_rule(self, rule):
