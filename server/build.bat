@@ -19,6 +19,7 @@ echo [OK] Dependencies installed
 echo.
 echo [3/4] Building...
 pyinstaller --onefile --windowed --name "portpier_server" ^
+    --version-file version_info.txt ^
     --hidden-import i18n ^
     gui_server.py
 if %ERRORLEVEL% NEQ 0 (

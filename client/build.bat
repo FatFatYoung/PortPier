@@ -19,6 +19,7 @@ echo [OK] Dependencies installed
 echo.
 echo [3/4] Building...
 pyinstaller --onefile --windowed --name "portpier_client" ^
+    --version-file version_info.txt ^
     --hidden-import asyncio ^
     --hidden-import hashlib ^
     --hidden-import base64 ^

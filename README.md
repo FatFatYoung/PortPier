@@ -389,6 +389,13 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 
 ## 📝 Changelog
 
+### 1.4.1
+
+#### Fixed
+- 🐛 Fixed `NameError` on local `reader`/`writer` in client `_try_reconnect()`, which dropped connections immediately after authentication and caused a 15s reconnect loop
+- 🐛 Guarded server control-channel stream writes with `write_lock` to prevent packet interleaving with control messages
+- 🏷️ Added Windows PE version and copyright metadata (`1.4.1.0`) to both executables
+
 ### 1.4.0
 
 #### Added
@@ -403,6 +410,7 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 #### Fixed
 - 🐛 Isolated client `read_loop`, `heartbeat`, and stream tasks by `conn_id` with explicit cancellation on reconnect, preventing stale connection tasks from disrupting newly established connections
 - 🐛 Fixed client socket leaks on rejected reconnect attempts and stopped infinite auto-reconnect loops on `DENIED` responses
+- 🐛 Refined server timeout counters (`pkt_count`, `hb_count`, `last_rx_type`) and directional `rx:/tx:` client ring-buffer logs
 
 ### 1.3.0
 
