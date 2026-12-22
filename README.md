@@ -389,7 +389,7 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 
 ## 📝 Changelog
 
-### 1.4.1
+### 1.4.1.0
 
 #### Fixed
 - 🐛 Fixed `NameError` on local `reader`/`writer` in client `_try_reconnect()`, which dropped connections immediately after authentication and caused a 15s reconnect loop
