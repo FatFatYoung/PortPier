@@ -17,8 +17,8 @@ def _get_config_path():
 TRANSLATIONS = {
     "zh": {
         # 窗口标题
-        "window_title": "PortPier 客户端",
-        "login_title": "PortPier 客户端 - 登录",
+        "window_title": "PortPier 客户端 v1.4.1.1",
+        "login_title": "PortPier 客户端 v1.4.1.1 - 登录",
         "settings_title": "服务器设置",
         "rules_title": "端口映射规则",
         "password_title": "修改密码",
@@ -73,10 +73,10 @@ TRANSLATIONS = {
         "settings_cancel": "取消",
         "settings_saved": "配置已保存",
         
-        # 规则界面
-        "rules_local_port": "本地端口",
-        "rules_remote_host": "远程地址",
-        "rules_remote_port": "远程端口",
+        # 规则界面（外网访问 服务端端口 -> 转发至 本地目标地址:本地目标端口）
+        "rules_local_port": "服务端端口",
+        "rules_remote_host": "本地目标地址",
+        "rules_remote_port": "本地目标端口",
         "rules_add": "添加",
         "rules_edit": "编辑",
         "rules_delete": "删除",
@@ -85,8 +85,12 @@ TRANSLATIONS = {
         "rules_saved": "规则已保存",
         "rules_confirm_delete": "确定要删除选中的规则吗？",
         "rules_no_selection": "请先选择一条规则",
-        "rules_invalid_port": "端口号无效",
+        "rules_invalid_port": "请输入 1-65535 之间的有效端口号",
         "rules_invalid_input": "请填写所有字段",
+        "rules_duplicate_port": "服务端端口 {port} 已存在",
+        "rules_flow_hint": "转发方向：外网访问 服务端端口 → 转发至 本地目标地址:本地目标端口",
+        "rules_item_label": "规则 {i}",
+        "rules_item_value": "服务端:{port} -> 本地 {host}:{target_port}",
         
         # 密码界面
         "password_current": "当前密码:",
@@ -124,7 +128,7 @@ TRANSLATIONS = {
         "log_auth_busy": "服务端提示该客户端已在线（可能旧连接尚未超时释放），请稍后重试",
         "log_auth_unknown": "认证失败：服务端返回未知响应 '{resp}'",
         "log_auth_ok": "认证成功！连接成功",
-        "log_sync_rule": "  规则: 公网端口 {port} -> {host}:{target_port}",
+        "log_sync_rule": "  规则: 服务端端口 {port} -> 本地 {host}:{target_port}",
         "log_sync_done": "已同步规则到服务端",
         "log_connect_error": "连接异常: {error}",
         "log_reconnect_wait": "[重连] {delay} 秒后尝试重连...",
@@ -139,8 +143,8 @@ TRANSLATIONS = {
         "log_reconnect_timeout": "[重连] 连接超时 (10秒)",
         "log_reconnect_cancel": "[重连] 连接被取消",
         "log_reconnect_failed2": "[重连] 连接失败: {error}",
-        "log_add_rule": "添加规则: {rule}",
-        "log_del_rule": "删除规则: 公网端口 {port}",
+        "log_add_rule": "添加规则: 服务端端口 {port} -> 本地 {host}:{target_port}",
+        "log_del_rule": "删除规则: 服务端端口 {port}",
         "log_heartbeat_fail": "[心跳] 发送失败，连接已断开",
         "log_heartbeat_error": "[心跳] 异常: {error}",
         "log_server_disconnected": "服务端已断开连接 | reason={reason}, conn_id={conn_id}, last_rx={last_rx}, last_tx={last_tx}, peer={peer}, hb={hb_recent}",
@@ -195,8 +199,8 @@ TRANSLATIONS = {
     
     "en": {
         # Window titles
-        "window_title": "PortPier Client",
-        "login_title": "PortPier Client - Login",
+        "window_title": "PortPier Client v1.4.1.1",
+        "login_title": "PortPier Client v1.4.1.1 - Login",
         "settings_title": "Server Settings",
         "rules_title": "Port Mapping Rules",
         "password_title": "Change Password",
@@ -251,10 +255,10 @@ TRANSLATIONS = {
         "settings_cancel": "Cancel",
         "settings_saved": "Settings saved",
         
-        # Rules
-        "rules_local_port": "Local Port",
-        "rules_remote_host": "Remote Host",
-        "rules_remote_port": "Remote Port",
+        # Rules (External -> Server Port -> Local Host:Local Port)
+        "rules_local_port": "Server Port",
+        "rules_remote_host": "Local Host",
+        "rules_remote_port": "Local Port",
         "rules_add": "Add",
         "rules_edit": "Edit",
         "rules_delete": "Delete",
@@ -263,8 +267,12 @@ TRANSLATIONS = {
         "rules_saved": "Rules saved",
         "rules_confirm_delete": "Are you sure to delete the selected rule?",
         "rules_no_selection": "Please select a rule first",
-        "rules_invalid_port": "Invalid port number",
+        "rules_invalid_port": "Please enter a valid port (1-65535)",
         "rules_invalid_input": "Please fill in all fields",
+        "rules_duplicate_port": "Server port {port} already exists",
+        "rules_flow_hint": "Traffic flow: External -> Server Port -> Local Host:Local Port",
+        "rules_item_label": "Rule {i}",
+        "rules_item_value": "Server:{port} -> Local {host}:{target_port}",
         
         # Password
         "password_current": "Current Password:",
@@ -302,7 +310,7 @@ TRANSLATIONS = {
         "log_auth_busy": "Client is already online on server (old session may still be expiring), try again later",
         "log_auth_unknown": "Auth failed: Unknown response '{resp}'",
         "log_auth_ok": "Auth successful! Connected",
-        "log_sync_rule": "  Rule: Public port {port} -> {host}:{target_port}",
+        "log_sync_rule": "  Rule: Server port {port} -> local {host}:{target_port}",
         "log_sync_done": "Rules synced to server",
         "log_connect_error": "Connection error: {error}",
         "log_reconnect_wait": "[Reconnect] Reconnecting in {delay}s...",
@@ -317,8 +325,8 @@ TRANSLATIONS = {
         "log_reconnect_timeout": "[Reconnect] Connection timeout (10s)",
         "log_reconnect_cancel": "[Reconnect] Connection cancelled",
         "log_reconnect_failed2": "[Reconnect] Connection failed: {error}",
-        "log_add_rule": "Add rule: {rule}",
-        "log_del_rule": "Delete rule: Public port {port}",
+        "log_add_rule": "Add rule: Server port {port} -> local {host}:{target_port}",
+        "log_del_rule": "Delete rule: Server port {port}",
         "log_heartbeat_fail": "[Heartbeat] Send failed, disconnected",
         "log_heartbeat_error": "[Heartbeat] Error: {error}",
         "log_server_disconnected": "Server disconnected | reason={reason}, conn_id={conn_id}, last_rx={last_rx}, last_tx={last_tx}, peer={peer}, hb={hb_recent}",

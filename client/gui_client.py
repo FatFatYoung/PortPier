@@ -54,6 +54,7 @@ from common import (encode_packet, decode_packet, build_client_ssl_context,
 
 # ==================== 配置管理 ====================
 
+CLIENT_VERSION = "1.4.1.1"
 CLIENT_CONFIG_FILE = os.path.join(BASE_DIR, 'client_config.json')
 CLIENT_RULES_FILE = os.path.join(BASE_DIR, 'client_rules.json')
 CLIENT_AUTH_FILE = os.path.join(BASE_DIR, 'client_auth.json')
@@ -110,8 +111,28 @@ def load_client_rules():
     if not os.path.exists(CLIENT_RULES_FILE):
         save_client_rules([])
         return []
-    with open(CLIENT_RULES_FILE, 'r') as f:
-        return json.load(f)
+    with open(CLIENT_RULES_FILE, 'r', encoding='utf-8') as f:
+        raw = json.load(f)
+    if not isinstance(raw, list):
+        return []
+    normalized = []
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        # 兼容早期示例文件中的 local_port/remote_host/remote_port 字段名
+        pub = item.get('public_port', item.get('local_port'))
+        host = item.get('target_host', item.get('remote_host'))
+        port = item.get('target_port', item.get('remote_port'))
+        if pub is not None and host is not None and port is not None:
+            try:
+                normalized.append({
+                    'public_port': int(pub),
+                    'target_host': str(host).strip(),
+                    'target_port': int(port),
+                })
+            except (ValueError, TypeError):
+                continue
+    return normalized
 
 def save_client_rules(rules):
     with open(CLIENT_RULES_FILE, 'w') as f:
@@ -481,7 +502,7 @@ class Client:
         save_client_rules(self.rules)
         msg = {"action": "add", "rule": rule}
         await self._send_control(json.dumps(msg).encode())
-        self.log(i18n.t("log_add_rule", rule=str(rule)))
+        self.log(i18n.t("log_add_rule", port=rule.get('public_port'), host=rule.get('target_host'), target_port=rule.get('target_port')))
 
     async def remove_rule(self, public_port):
         self.rules = [r for r in self.rules if r["public_port"] != public_port]
@@ -1079,8 +1100,8 @@ class ClientGUI:
                 target_host = rule.get('target_host', '')
                 target_port = rule.get('target_port', '')
                 self.config_tree.insert('', END, values=(
-                    f"{i18n.t('rules_local_port')} {i}",
-                    f"Public:{pub_port} -> {target_host}:{target_port}"
+                    i18n.t('rules_item_label', i=i),
+                    i18n.t('rules_item_value', port=pub_port, host=target_host, target_port=target_port)
                 ))
     
     def _log_message(self, msg):
@@ -1309,17 +1330,29 @@ class ClientGUI:
         """显示规则管理对话框"""
         dialog = Toplevel(self.root)
         dialog.title(i18n.t("rules_title"))
-        dialog.geometry("600x400")
+        dialog.geometry("680x420")
+        dialog.minsize(620, 360)
         dialog.transient(self.root)
         dialog.grab_set()
-        
+
         columns = ('public_port', 'target_host', 'target_port')
         rule_tree = ttk.Treeview(dialog, columns=columns, show='headings', height=10)
         rule_tree.heading('public_port', text=i18n.t("rules_local_port"))
         rule_tree.heading('target_host', text=i18n.t("rules_remote_host"))
         rule_tree.heading('target_port', text=i18n.t("rules_remote_port"))
-        rule_tree.pack(fill=BOTH, expand=True, padx=10, pady=10)
-        
+        rule_tree.column('public_port', width=150, anchor='center')
+        rule_tree.column('target_host', width=240, anchor='center')
+        rule_tree.column('target_port', width=150, anchor='center')
+        rule_tree.pack(fill=BOTH, expand=True, padx=10, pady=(10, 4))
+
+        # 转发方向提示：外网 -> 服务端端口 -> 本地目标地址:本地目标端口
+        Label(
+            dialog,
+            text=i18n.t("rules_flow_hint"),
+            fg='#555555',
+            font=('Microsoft YaHei UI', 9)
+        ).pack(anchor=W, padx=14, pady=(0, 4))
+
         def refresh_rules():
             for item in rule_tree.get_children():
                 rule_tree.delete(item)
@@ -1329,30 +1362,48 @@ class ClientGUI:
                     rule.get('target_host', ''),
                     rule.get('target_port', '')
                 ))
-        
+
         refresh_rules()
-        
+
         form_frame = Frame(dialog)
         form_frame.pack(fill=X, padx=10, pady=5)
-        
+
         Label(form_frame, text=i18n.t("rules_local_port") + ":").grid(row=0, column=0, sticky=W, padx=5)
         pub_port_var = StringVar()
         Entry(form_frame, textvariable=pub_port_var, width=10).grid(row=0, column=1, padx=5)
-        
+
         Label(form_frame, text=i18n.t("rules_remote_host") + ":").grid(row=0, column=2, sticky=W, padx=5)
         target_host_var = StringVar(value="127.0.0.1")
-        Entry(form_frame, textvariable=target_host_var, width=15).grid(row=0, column=3, padx=5)
-        
+        Entry(form_frame, textvariable=target_host_var, width=18).grid(row=0, column=3, padx=5)
+
         Label(form_frame, text=i18n.t("rules_remote_port") + ":").grid(row=0, column=4, sticky=W, padx=5)
         target_port_var = StringVar()
         Entry(form_frame, textvariable=target_port_var, width=10).grid(row=0, column=5, padx=5)
-        
+
         def add_rule():
+            pub_str = pub_port_var.get().strip()
+            host_str = target_host_var.get().strip()
+            target_str = target_port_var.get().strip()
+            if not pub_str or not host_str or not target_str:
+                messagebox.showwarning(i18n.t("rules_title"), i18n.t("rules_invalid_input"), parent=dialog)
+                return
+            try:
+                pub_port = int(pub_str)
+                target_port = int(target_str)
+            except ValueError:
+                messagebox.showwarning(i18n.t("rules_title"), i18n.t("rules_invalid_port"), parent=dialog)
+                return
+            if not (1 <= pub_port <= 65535 and 1 <= target_port <= 65535):
+                messagebox.showwarning(i18n.t("rules_title"), i18n.t("rules_invalid_port"), parent=dialog)
+                return
+            if any(r.get('public_port') == pub_port for r in self.rules):
+                messagebox.showwarning(i18n.t("rules_title"), i18n.t("rules_duplicate_port", port=pub_port), parent=dialog)
+                return
             try:
                 rule = {
-                    'public_port': int(pub_port_var.get()),
-                    'target_host': target_host_var.get(),
-                    'target_port': int(target_port_var.get())
+                    'public_port': pub_port,
+                    'target_host': host_str,
+                    'target_port': target_port
                 }
                 self.rules.append(rule)
                 save_client_rules(self.rules)
@@ -1367,7 +1418,7 @@ class ClientGUI:
                 target_host_var.set('127.0.0.1')
                 target_port_var.set('')
             except Exception as e:
-                messagebox.showerror(i18n.t("login_failed"), str(e))
+                messagebox.showerror(i18n.t("rules_title"), str(e), parent=dialog)
         
         def delete_rule():
             selection = rule_tree.selection()
