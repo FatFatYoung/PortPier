@@ -5,6 +5,11 @@ __pycache__/
 *.so
 .Python
 build/
+!build/
+!build/*.py
+!build/*.sh
+server/build/
+client/build/
 develop-eggs/
 dist/
 downloads/

@@ -10,6 +10,7 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 import threading
 import time
 
@@ -55,6 +56,20 @@ def verify_secret(password: str, salt: str, expected_hash: str) -> bool:
         return False
 
 
+def _resolve_pages_dir() -> str:
+    """Resolve independent HTML pages directory: prefer external sibling pages/ if present, else bundled pages/."""
+    if getattr(sys, 'frozen', False):
+        ext_pages = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), 'pages')
+        if os.path.isdir(ext_pages):
+            return ext_pages
+        meipass = getattr(sys, '_MEIPASS', '')
+        if meipass:
+            bundled = os.path.join(meipass, 'pages')
+            if os.path.isdir(bundled):
+                return bundled
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'pages')
+
+
 class ClientWebApp:
     """Encapsulates client config, rules, admin auth DB, MappingClientEngine, and Flask app."""
 
@@ -62,7 +77,7 @@ class ClientWebApp:
         self.data_dir = os.path.abspath(data_dir)
         os.makedirs(self.data_dir, exist_ok=True)
         self.src_dir = os.path.dirname(os.path.abspath(__file__))
-        self.pages_dir = pages_dir or os.path.join(self.src_dir, 'pages')
+        self.pages_dir = pages_dir or _resolve_pages_dir()
         self.config_path = os.path.join(self.data_dir, 'client_config.json')
         self.rules_path = os.path.join(self.data_dir, 'client_rules.json')
         self.db_path = os.path.join(self.data_dir, 'client_admin.db')
