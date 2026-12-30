@@ -589,6 +589,75 @@ def remove_shortcuts(lnk_names, target_exe: str = '', install_dir: str = '', pro
     return (removed, remaining)
 
 
+def detect_system_lang() -> str:
+    """Detect current Windows user UI language preference ('zh' or 'en')."""
+    if sys.platform == 'win32':
+        try:
+            k32 = ctypes.windll.kernel32
+            # Prefer user's Windows display UI language (GetUserDefaultUILanguage), fallback to system UI language
+            lang_id = 0
+            if hasattr(k32, 'GetUserDefaultUILanguage'):
+                lang_id = int(k32.GetUserDefaultUILanguage())
+            elif hasattr(k32, 'GetSystemDefaultUILanguage'):
+                lang_id = int(k32.GetSystemDefaultUILanguage())
+            if lang_id:
+                primary = lang_id & 0x3FF  # Primary language ID: 0x04 = Chinese
+                return 'zh' if primary == 0x04 else 'en'
+        except Exception:
+            pass
+    try:
+        import locale
+        loc = (locale.getlocale()[0] or os.environ.get('LANG') or '').lower()
+        if loc.startswith('zh'):
+            return 'zh'
+        if loc:
+            return 'en'
+    except Exception:
+        pass
+    return 'en'
+
+
+def detect_preferred_lang(cfg_filename: str, dst: str, cli_lang: str = None) -> str:
+    """Resolve user's preferred UI language ('zh' or 'en') in strict priority order:
+    1) Explicit --lang=en|zh argument
+    2) Saved ui_lang in installed config.json / client_config.json (user's habit in web console)
+    3) Saved installer_lang.txt in install dir
+    4) Current Windows user display language (GetUserDefaultUILanguage)
+    """
+    if cli_lang in ('zh', 'en'):
+        return cli_lang
+    if dst and os.path.isdir(dst):
+        cfgp = os.path.join(dst, cfg_filename)
+        if os.path.isfile(cfgp):
+            try:
+                data = json.load(open(cfgp, 'r', encoding='utf-8'))
+                if isinstance(data, dict):
+                    ul = str(data.get('ui_lang') or '').strip().lower()
+                    if ul in ('zh', 'en'):
+                        return ul
+            except Exception:
+                pass
+        lp = os.path.join(dst, 'installer_lang.txt')
+        if os.path.isfile(lp):
+            try:
+                ul = open(lp, 'r', encoding='utf-8').read().strip().lower()
+                if ul in ('zh', 'en'):
+                    return ul
+            except Exception:
+                pass
+    return detect_system_lang()
+
+
+def save_installer_lang(dst: str, lang: str):
+    if not dst or lang not in ('zh', 'en'):
+        return
+    try:
+        with open(os.path.join(dst, 'installer_lang.txt'), 'w', encoding='utf-8') as f:
+            f.write(lang + '\n')
+    except OSError:
+        pass
+
+
 def clean_install_dir_files(dst: str):
     """Remove all program files & subdirs inside dst except the running uninstall.exe itself."""
     if sys.platform != 'win32' or not dst or not os.path.isdir(dst):

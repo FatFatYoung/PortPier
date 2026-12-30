@@ -282,6 +282,7 @@ def install_steps(step, T, lang='zh') -> str:
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
         os.replace(tmp, cfgp)
+        sc.save_installer_lang(dst, str(cfg.get('ui_lang') or lang).strip().lower())
         if old_rules is not None:
             with open(rulesp, 'w', encoding='utf-8') as f:
                 json.dump(old_rules, f, ensure_ascii=False, indent=2)
@@ -373,21 +374,22 @@ def uninstall_steps(step, T) -> tuple:
     return dst, removed, remaining
 
 
-def choose_lang() -> str:
+def choose_lang(default_lang: str = None) -> str:
     import tkinter as tk
+    init_lang = default_lang if default_lang in ('zh', 'en') else sc.detect_system_lang()
     root = tk.Tk()
     root.title('PortPier Client Installer')
-    root.geometry('360x190')
+    root.geometry('360x200')
     root.resizable(False, False)
     root.attributes('-topmost', True)
-    var = tk.StringVar(value='zh')
+    var = tk.StringVar(value=init_lang)
     tk.Label(root, text='Please select language / 请选择语言',
-             font=('Microsoft YaHei', 11, 'bold')).pack(pady=(24, 12))
-    tk.Radiobutton(root, text='简体中文', variable=var, value='zh',
-                   font=('Microsoft YaHei', 10)).pack(anchor='w', padx=100)
+             font=('Microsoft YaHei', 11, 'bold')).pack(pady=(22, 10))
+    tk.Radiobutton(root, text='简体中文 (Chinese)', variable=var, value='zh',
+                   font=('Microsoft YaHei', 10)).pack(anchor='w', padx=88)
     tk.Radiobutton(root, text='English', variable=var, value='en',
-                   font=('Microsoft YaHei', 10)).pack(anchor='w', padx=100)
-    chosen = {'lang': 'zh'}
+                   font=('Microsoft YaHei', 10)).pack(anchor='w', padx=88)
+    chosen = {'lang': init_lang}
 
     def ok():
         chosen['lang'] = var.get()
@@ -410,27 +412,66 @@ def choose_lang() -> str:
 
 def run_window(mode: str, lang: str):
     import tkinter as tk
-    T = STR[lang]
+    state = {'lang': lang if lang in ('zh', 'en') else sc.detect_system_lang()}
+
     root = tk.Tk()
-    root.title(T['win_install'] if mode == 'install' else T['win_uninstall'])
-    root.geometry('530x350')
+    root.geometry('530x365')
     root.resizable(False, False)
     root.attributes('-topmost', True)
     root.after(5000, lambda: root.attributes('-topmost', False))
 
-    tk.Label(root, text='%s v%s' % (PRODUCT_NAME, VERSION),
-             font=('Microsoft YaHei', 14, 'bold')).pack(pady=(16, 2))
-    status = tk.StringVar(value=T['prep_install'] if mode == 'install' else T['prep_uninstall'])
+    hdr = tk.Frame(root)
+    hdr.pack(fill='x', padx=20, pady=(14, 2))
+    title_var = tk.StringVar(value='')
+    tk.Label(hdr, textvariable=title_var, font=('Microsoft YaHei', 13, 'bold'), anchor='w').pack(side='left')
+    lang_btn_var = tk.StringVar(value='')
+    status = tk.StringVar(value='')
+    body = tk.StringVar(value='')
+    close_txt = tk.StringVar(value='')
+
+    def apply_lang_ui():
+        cur_lang = state['lang']
+        T = STR[cur_lang]
+        root.title(T['win_install'] if mode == 'install' else T['win_uninstall'])
+        title_var.set('%s v%s' % (PRODUCT_NAME, VERSION))
+        if not close_btn.winfo_ismapped():
+            status.set(T['prep_install'] if mode == 'install' else T['prep_uninstall'])
+        lang_btn_var.set('English' if cur_lang == 'zh' else '中文')
+        close_txt.set(T['close'])
+
+    def toggle_lang():
+        state['lang'] = 'en' if state['lang'] == 'zh' else 'zh'
+        apply_lang_ui()
+        if state.get('done_info'):
+            info = state['done_info']
+            T = STR[state['lang']]
+            if mode == 'install':
+                status.set(T['done_install'])
+                body.set(T['body_install'] % (info['dst'], PORT, info['dst']))
+            else:
+                status.set(T['done_uninstall'])
+                txt = T['body_uninstall'] % (info['removed_cnt'], info['dst'])
+                if info['remaining']:
+                    txt += '\n\nWarning: some shortcuts could not be removed yet:\n' + '\n'.join(info['remaining'])
+                body.set(txt)
+        elif state.get('err_msg'):
+            T = STR[state['lang']]
+            status.set(T['fail_install'] if mode == 'install' else T['fail_uninstall'])
+
+    if mode == 'uninstall':
+        tk.Button(hdr, textvariable=lang_btn_var, width=8, command=toggle_lang).pack(side='right')
+
     tk.Label(root, textvariable=status, font=('Microsoft YaHei', 10), wraplength=490,
              justify='left', anchor='w').pack(fill='x', padx=20, pady=6)
-    body = tk.StringVar(value='')
     body_lbl = tk.Label(root, textvariable=body, font=('Microsoft YaHei', 9),
                         wraplength=490, justify='left', anchor='w', fg='#444444')
     body_lbl.pack(fill='both', expand=True, padx=20, pady=4)
-    close_btn = tk.Button(root, text=T['close'], width=10, command=root.destroy)
+    close_btn = tk.Button(root, textvariable=close_txt, width=12)
+    apply_lang_ui()
 
-    def step(text):
-        status.set(text)
+    def step(key_or_text, is_key=False):
+        T = STR[state['lang']]
+        status.set(T[key_or_text] if is_key else key_or_text)
         try:
             root.deiconify()
             root.lift()
@@ -440,6 +481,7 @@ def run_window(mode: str, lang: str):
             pass
 
     def finish():
+        T = STR[state['lang']]
         uninst_dst = {'path': None}
         def on_close():
             root.destroy()
@@ -449,7 +491,7 @@ def run_window(mode: str, lang: str):
         close_btn.config(command=on_close)
         try:
             if mode == 'install':
-                dst = install_steps(step, T, lang)
+                dst = install_steps(step, T, state['lang'])
                 removed_cnt = 0
                 remaining = []
             else:
@@ -457,7 +499,9 @@ def run_window(mode: str, lang: str):
                 removed_cnt = len(removed)
                 uninst_dst['path'] = dst
         except Exception as e:
+            T = STR[state['lang']]
             err_msg = '%s%s' % (e, T['err_suffix'])
+            state['err_msg'] = err_msg
             status.set(T['fail_install'] if mode == 'install' else T['fail_uninstall'])
             body_lbl.config(fg='#c0392b')
             body.set(err_msg)
@@ -465,6 +509,8 @@ def run_window(mode: str, lang: str):
             msgbox(err_msg, T['fail_install'] if mode == 'install' else T['fail_uninstall'], MB_OK | MB_ICONERROR | MB_TOPMOST)
             close_btn.pack(pady=(0, 16))
             return
+        T = STR[state['lang']]
+        state['done_info'] = {'dst': dst, 'removed_cnt': removed_cnt, 'remaining': remaining}
         root.deiconify(); root.lift(); root.focus_force()
         status.set(T['done_install'] if mode == 'install' else T['done_uninstall'])
         if mode == 'install':
@@ -489,9 +535,8 @@ if __name__ == '__main__':
     args = sys.argv[1:]
     is_uninst = ('--uninstall' in args) or os.path.basename(sys.executable).lower().startswith('uninstall')
     mode = 'uninstall' if is_uninst else 'install'
-    lang = next((a.split('=', 1)[1] for a in args if a.startswith('--lang=')), None)
-    if lang not in ('zh', 'en'):
-        lang = 'zh'
+    cli_lang = next((a.split('=', 1)[1] for a in args if a.startswith('--lang=')), None)
+    lang = sc.detect_preferred_lang('client_config.json', install_dir(), cli_lang)
     if not is_admin():
         if '--quiet' not in args:
             relaunch_as_admin()
@@ -508,6 +553,6 @@ if __name__ == '__main__':
             if sys.stderr is not None:
                 sys.stderr.write('%s failed: %s\n' % (mode, e))
             sys.exit(1)
-    if not is_uninst and lang not in [a.split('=', 1)[1] for a in args if a.startswith('--lang=')]:
-        lang = choose_lang()
+    if not is_uninst and cli_lang not in ('zh', 'en'):
+        lang = choose_lang(default_lang=lang)
     run_window(mode, lang)

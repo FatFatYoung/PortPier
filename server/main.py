@@ -255,7 +255,11 @@ def main():
     if is_install:
         sys.exit(_do_install(data_dir))
     if is_uninstall:
-        sys.exit(_do_uninstall(data_dir))
+        try:
+            ulang = sc.detect_preferred_lang('config.json', data_dir)
+        except Exception:
+            ulang = 'zh'
+        sys.exit(_do_uninstall(data_dir, ulang))
 
     log_dir = os.path.join(data_dir, 'logs')
     os.makedirs(log_dir, exist_ok=True)
