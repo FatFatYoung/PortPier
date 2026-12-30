@@ -441,8 +441,11 @@ class ClientWebApp:
             if 'server_host' in data:
                 cfg['server_host'] = str(data['server_host'] or '').strip()
             if 'server_port' in data:
-                p = int(data['server_port'])
-                if not (1 <= p <= 65535):
+                try:
+                    p = int(data['server_port'])
+                    if not (1 <= p <= 65535):
+                        raise ValueError
+                except (TypeError, ValueError):
                     return jsonify(ok=False, error=i18n.t(self._lang(), 'err_bad_params')), 400
                 cfg['server_port'] = p
             if 'client_id' in data:
@@ -462,9 +465,9 @@ class ClientWebApp:
                     mp = int(data['max_packet_size'])
                     if mp < 4096 or mp > 16 * 1024 * 1024:
                         raise ValueError
-                    cfg['max_packet_size'] = mp
-                except Exception:
+                except (TypeError, ValueError):
                     return jsonify(ok=False, error=i18n.t(self._lang(), 'err_bad_params')), 400
+                cfg['max_packet_size'] = mp
             if 'admin_mode' in data:
                 m = str(data['admin_mode']).strip().lower()
                 if m not in ('local', 'lan', 'internet'):

@@ -121,21 +121,21 @@
           <h3 data-i18n="cfg_title">Connection Settings</h3>
           <div class="field">
             <label data-i18n="cfg_server_host">Server Host</label>
-            <input id="cfg-host" placeholder="127.0.0.1">
+            <input id="cfg-host" autocomplete="off" placeholder="127.0.0.1">
           </div>
           <div class="row">
             <div class="field" style="flex:1">
               <label data-i18n="cfg_server_port">Control Port</label>
-              <input id="cfg-port" type="number" min="1" max="65535" value="8024">
+              <input id="cfg-port" type="number" min="1" max="65535" autocomplete="off" value="8024">
             </div>
             <div class="field" style="flex:1">
               <label data-i18n="cfg_client_id">Client ID</label>
-              <input id="cfg-cid" placeholder="my-client">
+              <input id="cfg-cid" autocomplete="off" placeholder="my-client">
             </div>
           </div>
           <div class="field">
             <label data-i18n="cfg_token">Token</label>
-            <input id="cfg-tok" type="password" placeholder="(unchanged if blank)">
+            <input id="cfg-tok" type="password" autocomplete="new-password" placeholder="(unchanged if blank)">
           </div>
           <div class="field">
             <label data-i18n="cfg_tls">Control Channel TLS</label>
@@ -146,13 +146,13 @@
           </div>
           <div class="field">
             <label data-i18n="cfg_ca_file">CA Certificate Path (PEM)</label>
-            <input id="cfg-ca" placeholder="Optional (PEM)">
+            <input id="cfg-ca" autocomplete="off" placeholder="Optional (PEM)">
           </div>
           <div class="field">
             <label data-i18n="cfg_max_pkt">Max Packet Size (bytes)</label>
-            <input id="cfg-max-pkt" type="number" value="1048576">
+            <input id="cfg-max-pkt" type="number" min="4096" max="16777216" autocomplete="off" value="1048576">
           </div>
-          <button class="primary" onclick="saveConfig()" data-i18n="btn_save">Save Config</button>
+          <button class="primary" id="btn-save-cfg" onclick="saveConfig()" data-i18n="btn_save">Save Config</button>
         </div>
 
         <div class="panel">
@@ -289,6 +289,9 @@
     let LOGGED = document.body.dataset.logged === '1';
     let UI = {};
     let _lastState = null;
+    let _cfgLoaded = false;
+    let _cfgDirty = false;
+    let _savingCfg = false;
     let _logTab = 'runtime';
     let _rtRaw = [], _rtShown = [], _rtClearCursor = {};
     let _visRaw = [], _visShown = [], _visClearCursor = {};
@@ -309,7 +312,8 @@
         ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}
         : {method:'GET'};
       const r = await fetch(url, opt);
-      const d = await r.json();
+      let d = null;
+      try { d = await r.json(); } catch (e) { d = {ok:false, error:'HTTP ' + r.status}; }
       if (!r.ok && r.status === 401) { LOGGED = false; renderGate(); throw new Error('unauthorized'); }
       return d;
     }
@@ -349,31 +353,49 @@
       if (m === 'proxy_v2') return t('inject_proxy_v2');
       return t('inject_none');
     }
+    function fillConfigForm(cfg, tokenSet) {
+      cfg = cfg || {};
+      $('cfg-host').value = cfg.server_host != null ? cfg.server_host : '';
+      $('cfg-port').value = cfg.server_port || 8024;
+      $('cfg-cid').value = cfg.client_id != null ? cfg.client_id : '';
+      $('cfg-max-pkt').value = cfg.max_packet_size || 1048576;
+      $('cfg-tls-en').checked = !!cfg.tls_enabled;
+      $('cfg-tls-skip').checked = !!cfg.tls_insecure_skip_verify;
+      $('cfg-ca').value = cfg.tls_ca_file || '';
+      if (tokenSet) $('cfg-tok').placeholder = '******** (set)';
+    }
+
+    function bindConfigDirtyTracking() {
+      ['cfg-host', 'cfg-port', 'cfg-cid', 'cfg-tok', 'cfg-tls-en', 'cfg-tls-skip', 'cfg-ca', 'cfg-max-pkt'].forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        const mark = () => { _cfgDirty = true; };
+        el.addEventListener('input', mark);
+        el.addEventListener('change', mark);
+      });
+    }
+
     function renderState(d) {
       _lastState = d;
       const st = d.status || {}, cfg = d.config || {}, rules = d.rules || [];
       $('app-ver').textContent = 'v' + (d.version || '');
       $('hdr-os').textContent = (d.platform && d.platform.os_name) ? d.platform.os_name : '';
+      // Top bar reflects live saved server config (not dirty unsaved edits)
+      $('st-peer').textContent = (cfg.server_host || '-') + ':' + (cfg.server_port || 8024);
+      $('st-cid').textContent = cfg.client_id || '-';
+      $('st-streams').textContent = String(st.active_streams || 0);
       const dotCls = st.state === 'connected' ? 'on' : ((st.state === 'connecting' || st.state === 'reconnecting') ? 'busy' : 'off');
       $('cli-dot').className = 'dot ' + dotCls;
       const stKey = st.state === 'connected' ? 'st_connected' : (st.state === 'connecting' ? 'st_connecting' : (st.state === 'reconnecting' ? 'st_reconnecting' : 'st_disconnected'));
       $('cli-status-text').textContent = t(stKey);
-      $('st-peer').textContent = (cfg.server_host || '-') + ':' + (cfg.server_port || 8024);
-      $('st-cid').textContent = cfg.client_id || '-';
-      $('st-streams').textContent = String(st.active_streams || 0);
       $('btn-conn').style.display = st.connected ? 'none' : '';
       $('btn-disc').style.display = st.connected ? '' : 'none';
 
-      const setVal = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
-      const setChk = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.checked = !!v; };
-      setVal('cfg-host', cfg.server_host || '');
-      setVal('cfg-port', cfg.server_port || 8024);
-      setVal('cfg-cid', cfg.client_id || '');
-      setVal('cfg-max-pkt', cfg.max_packet_size || 1048576);
-      setChk('cfg-tls-en', cfg.tls_enabled);
-      setChk('cfg-tls-skip', cfg.tls_insecure_skip_verify);
-      setVal('cfg-ca', cfg.tls_ca_file || '');
-      if (d.token_set) $('cfg-tok').placeholder = '******** (set)';
+      // Populate connection config form ONLY on initial load or when user has no unsaved edits!
+      if (!_cfgLoaded || (!_cfgDirty && !_savingCfg)) {
+        fillConfigForm(cfg, d.token_set);
+        _cfgLoaded = true;
+      }
 
       $('rules-tbody').innerHTML = rules.map(r =>
         `<tr><td><b>${esc(r.public_port)}</b></td><td>${esc(r.target_host)}:${esc(r.target_port)}</td>` +
@@ -385,26 +407,48 @@
     async function loadAll() {
       try {
         const d = await api('/api/state');
-        if (d.ok) renderState(d);
+        if (d && d.ok) renderState(d);
         if (_logTab === 'runtime') await loadRuntimeLogs(false);
         else await loadVisitorLogs(false);
       } catch (e) {}
     }
     async function saveConfig() {
-      const r = await api('/api/config', {
-        server_host: $('cfg-host').value,
-        server_port: parseInt($('cfg-port').value, 10),
-        client_id: $('cfg-cid').value,
-        token: $('cfg-tok').value,
-        tls_enabled: $('cfg-tls-en').checked,
-        tls_insecure_skip_verify: $('cfg-tls-skip').checked,
-        tls_ca_file: $('cfg-ca').value,
-        max_packet_size: parseInt($('cfg-max-pkt').value, 10),
-      });
-      if (!r.ok) { toast(r.error || 'Error'); return; }
-      $('cfg-tok').value = '';
-      toast(t('toast_saved'));
-      loadAll();
+      if (_savingCfg) return;
+      _savingCfg = true;
+      const btn = $('btn-save-cfg');
+      if (btn) btn.disabled = true;
+      try {
+        const portRaw = parseInt($('cfg-port').value, 10);
+        const pktRaw = parseInt($('cfg-max-pkt').value, 10);
+        const payload = {
+          server_host: $('cfg-host').value.trim(),
+          server_port: Number.isFinite(portRaw) ? portRaw : 8024,
+          client_id: $('cfg-cid').value.trim(),
+          token: $('cfg-tok').value,
+          tls_enabled: $('cfg-tls-en').checked,
+          tls_insecure_skip_verify: $('cfg-tls-skip').checked,
+          tls_ca_file: $('cfg-ca').value.trim(),
+          max_packet_size: Number.isFinite(pktRaw) ? pktRaw : 1048576,
+        };
+        const r = await api('/api/config', payload);
+        if (!r || !r.ok) { toast((r && r.error) || 'Error'); return; }
+        _cfgDirty = false;
+        _cfgLoaded = true;
+        $('cfg-tok').value = '';
+        if (r.config) {
+          const hasTok = !!String(r.config.token || '').trim();
+          fillConfigForm(r.config, hasTok);
+          $('st-peer').textContent = (r.config.server_host || '-') + ':' + (r.config.server_port || 8024);
+          $('st-cid').textContent = r.config.client_id || '-';
+        }
+        if (r.status) {
+          _lastState = Object.assign({}, _lastState || {}, {config: r.config, token_set: !!String((r.config && r.config.token) || '').trim(), status: r.status});
+        }
+        toast(t('toast_saved'));
+      } finally {
+        _savingCfg = false;
+        if (btn) btn.disabled = false;
+      }
     }
     async function ctrlConn(action) {
       const r = await api('/api/connection', {action});
@@ -652,6 +696,7 @@
 
     (async function init() {
       await loadI18n();
+      bindConfigDirtyTracking();
       ALL_CHARTS.forEach(p => { dpInit(p); dpSyncPills(p); $(p+'-range').textContent = dpText(p); });
       renderGate();
       if (!LOGGED) return;

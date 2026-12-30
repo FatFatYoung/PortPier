@@ -611,8 +611,11 @@ class ServerWebApp:
             old_key = str(cfg.get('tls_keyfile') or '')
 
             if 'control_port' in data:
-                p = int(data['control_port'])
-                if not (1 <= p <= 65535) or p == int(cfg.get('web_port', 9000)):
+                try:
+                    p = int(data['control_port'])
+                    if not (1 <= p <= 65535) or p == int(cfg.get('web_port', 28763)):
+                        raise ValueError
+                except (TypeError, ValueError):
                     return jsonify(ok=False, error=i18n.t(self._lang(), 'err_bad_params')), 400
                 cfg['control_port'] = p
             if 'control_reach_mode' in data:

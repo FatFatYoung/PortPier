@@ -433,6 +433,9 @@
     let _visBlocked = [];
     let _visClearCursor = {};
     let _lastState = null;
+    let _srvCfgLoaded = false;
+    let _srvCfgDirty = false;
+    let _savingSrvCfg = false;
 
     function $(id) { return document.getElementById(id); }
     function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -450,7 +453,8 @@
         ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}
         : {method:'GET'};
       const r = await fetch(url, opt);
-      const d = await r.json();
+      let d = null;
+      try { d = await r.json(); } catch (e) { d = {ok:false, error:'HTTP ' + r.status}; }
       if (!r.ok && r.status === 401) { LOGGED = false; renderGate(); throw new Error('unauthorized'); }
       return d;
     }
@@ -537,32 +541,51 @@
         `<td><span class="badge blue">${esc(p.reach_mode)}</span></td><td>${p.active_streams || 0}</td></tr>`
       ).join('') || `<tr><td colspan="5" class="muted">${esc(t('empty_ports'))}</td></tr>`;
 
-      // Settings form (only populate if not actively focused)
+      // Settings form: populate ONLY on initial load or when user has no unsaved edits!
       const cfg = d.config || {};
-      const setVal = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
-      const setChk = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.checked = !!v; };
-      setVal('cfg-control-port', cfg.control_port || 8024);
-      setVal('cfg-control-reach', cfg.control_reach_mode || 'internet');
-      setVal('cfg-global-ports', cfg.global_port_range || '1000-65535');
-      setVal('cfg-max-pkt', cfg.max_packet_size || 1048576);
-      setVal('cfg-client-wl', cfg.client_ip_whitelist || '');
-      setVal('cfg-client-bl', cfg.client_ip_blacklist || '');
-      setVal('cfg-visitor-wl', cfg.visitor_ip_whitelist || '');
-      setVal('cfg-visitor-bl', cfg.visitor_ip_blacklist || '');
-      setVal('cfg-visitor-redir', cfg.visitor_redirect_url || '');
-      setChk('cfg-tls-en', cfg.tls_enabled);
-      setChk('cfg-tls-auto', cfg.tls_cert_mode === 'auto');
-      setVal('cfg-tls-cert', cfg.tls_certfile || '');
-      setVal('cfg-tls-key', cfg.tls_keyfile || '');
-      setVal('cfg-admin-mode', cfg.admin_mode || 'local');
-      setVal('cfg-fw-mode', (cfg.firewall && cfg.firewall.mode) || 'off');
-      setVal('cfg-trusted-proxies', cfg.trusted_proxies || '');
+      if (!_srvCfgLoaded || (!_srvCfgDirty && !_savingSrvCfg)) {
+        fillSrvSettingsForm(cfg);
+        _srvCfgLoaded = true;
+      }
+    }
+
+    function fillSrvSettingsForm(cfg) {
+      cfg = cfg || {};
+      $('cfg-control-port').value = cfg.control_port || 8024;
+      $('cfg-control-reach').value = cfg.control_reach_mode || 'internet';
+      $('cfg-global-ports').value = cfg.global_port_range || '1000-65535';
+      $('cfg-max-pkt').value = cfg.max_packet_size || 1048576;
+      $('cfg-client-wl').value = cfg.client_ip_whitelist || '';
+      $('cfg-client-bl').value = cfg.client_ip_blacklist || '';
+      $('cfg-visitor-wl').value = cfg.visitor_ip_whitelist || '';
+      $('cfg-visitor-bl').value = cfg.visitor_ip_blacklist || '';
+      $('cfg-visitor-redir').value = cfg.visitor_redirect_url || '';
+      $('cfg-tls-en').checked = !!cfg.tls_enabled;
+      $('cfg-tls-auto').checked = (cfg.tls_cert_mode === 'auto');
+      $('cfg-tls-cert').value = cfg.tls_certfile || '';
+      $('cfg-tls-key').value = cfg.tls_keyfile || '';
+      $('cfg-admin-mode').value = cfg.admin_mode || 'local';
+      $('cfg-fw-mode').value = (cfg.firewall && cfg.firewall.mode) || 'off';
+      $('cfg-trusted-proxies').value = cfg.trusted_proxies || '';
+    }
+
+    function bindSrvSettingsDirtyTracking() {
+      ['cfg-control-port','cfg-control-reach','cfg-global-ports','cfg-max-pkt',
+       'cfg-client-wl','cfg-client-bl','cfg-visitor-wl','cfg-visitor-bl','cfg-visitor-redir',
+       'cfg-tls-en','cfg-tls-auto','cfg-tls-cert','cfg-tls-key','cfg-admin-mode','cfg-fw-mode','cfg-trusted-proxies'
+      ].forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        const mark = () => { _srvCfgDirty = true; };
+        el.addEventListener('input', mark);
+        el.addEventListener('change', mark);
+      });
     }
 
     async function loadAll() {
       try {
         const d = await api('/api/state');
-        if (d.ok) renderState(d);
+        if (d && d.ok) renderState(d);
         if (_logTab === 'runtime') await loadRuntimeLogs(false);
         else await loadVisitorLogs(false);
       } catch (e) {}
@@ -605,27 +628,43 @@
       loadAll();
     }
     async function saveSettings() {
-      const r = await api('/api/settings', {
-        control_port: parseInt($('cfg-control-port').value, 10),
-        control_reach_mode: $('cfg-control-reach').value,
-        global_port_range: $('cfg-global-ports').value,
-        max_packet_size: parseInt($('cfg-max-pkt').value, 10),
-        client_ip_whitelist: $('cfg-client-wl').value,
-        client_ip_blacklist: $('cfg-client-bl').value,
-        visitor_ip_whitelist: $('cfg-visitor-wl').value,
-        visitor_ip_blacklist: $('cfg-visitor-bl').value,
-        visitor_redirect_url: $('cfg-visitor-redir').value,
-        tls_enabled: $('cfg-tls-en').checked,
-        tls_cert_mode: $('cfg-tls-auto').checked ? 'auto' : 'manual',
-        tls_certfile: $('cfg-tls-cert').value,
-        tls_keyfile: $('cfg-tls-key').value,
-        admin_mode: $('cfg-admin-mode').value,
-        trusted_proxies: $('cfg-trusted-proxies').value,
-        firewall: {mode: $('cfg-fw-mode').value, blacklist: [], whitelist: []},
-      });
-      if (!r.ok) { toast(r.error || 'Error'); return; }
-      toast(t('toast_saved'));
-      loadAll();
+      if (_savingSrvCfg) return;
+      _savingSrvCfg = true;
+      try {
+        const ctrlPort = parseInt($('cfg-control-port').value, 10);
+        const maxPkt = parseInt($('cfg-max-pkt').value, 10);
+        const r = await api('/api/settings', {
+          control_port: Number.isFinite(ctrlPort) ? ctrlPort : 8024,
+          control_reach_mode: $('cfg-control-reach').value,
+          global_port_range: $('cfg-global-ports').value,
+          max_packet_size: Number.isFinite(maxPkt) ? maxPkt : 1048576,
+          client_ip_whitelist: $('cfg-client-wl').value,
+          client_ip_blacklist: $('cfg-client-bl').value,
+          visitor_ip_whitelist: $('cfg-visitor-wl').value,
+          visitor_ip_blacklist: $('cfg-visitor-bl').value,
+          visitor_redirect_url: $('cfg-visitor-redir').value,
+          tls_enabled: $('cfg-tls-en').checked,
+          tls_cert_mode: $('cfg-tls-auto').checked ? 'auto' : 'manual',
+          tls_certfile: $('cfg-tls-cert').value,
+          tls_keyfile: $('cfg-tls-key').value,
+          admin_mode: $('cfg-admin-mode').value,
+          trusted_proxies: $('cfg-trusted-proxies').value,
+          firewall: {mode: $('cfg-fw-mode').value, blacklist: [], whitelist: []},
+        });
+        if (!r || !r.ok) { toast((r && r.error) || 'Error'); return; }
+        _srvCfgDirty = false;
+        _srvCfgLoaded = true;
+        if (r.config) fillSrvSettingsForm(r.config);
+        if (r.relay_server_status && _lastState) {
+          _lastState.relay_server_status = r.relay_server_status;
+          _lastState.config = r.config;
+          _lastState.admin_mode = r.config.admin_mode;
+          renderState(_lastState);
+        }
+        toast(t('toast_saved'));
+      } finally {
+        _savingSrvCfg = false;
+      }
     }
 
     async function loadFirewallLogs() {
@@ -889,6 +928,7 @@
 
     (async function init() {
       await loadI18n();
+      bindSrvSettingsDirtyTracking();
       ALL_CHARTS.forEach(p => { dpInit(p); dpSyncPills(p); $(p+'-range').textContent = dpText(p); });
       renderGate();
       if (!LOGGED) return;

@@ -183,8 +183,23 @@ def test_e2e_relay_and_web_consoles():
         assert r_start['ok'] is True and r_start['relay_server_status']['running'] is True, r_start
         print('PASS Server started on control port', ctrl_port)
 
-        # Configure client & add 3 mapping rules (http / none / proxy_v2)
-        assert cc.post('/api/config', json={'server_host': '127.0.0.1', 'server_port': ctrl_port, 'client_id': 'pc1', 'token': tok}).get_json()['ok'] is True
+        # Configure client & verify config persistence + invalid port returns 400 (not 500)
+        assert cc.post('/api/config', json={'server_host': '127.0.0.1', 'server_port': None}).status_code == 400
+        r_save_cfg = cc.post('/api/config', json={
+            'server_host': '127.0.0.1',
+            'server_port': ctrl_port,
+            'client_id': 'pc1',
+            'token': tok,
+            'tls_enabled': True,
+            'tls_insecure_skip_verify': True,
+        }).get_json()
+        assert r_save_cfg['ok'] is True and r_save_cfg['config']['server_host'] == '127.0.0.1' and r_save_cfg['config']['client_id'] == 'pc1', r_save_cfg
+        # Reload ClientWebApp fresh from disk and verify config persisted cleanly
+        cli_check = ClientWebApp(data_dir=cli_data)
+        saved_cfg = cli_check.load_config()
+        assert saved_cfg['server_host'] == '127.0.0.1' and saved_cfg['server_port'] == ctrl_port and saved_cfg['client_id'] == 'pc1' and saved_cfg['token'] == tok and saved_cfg['tls_enabled'] is True, saved_cfg
+        # Reset tls back off for plain local test below
+        assert cc.post('/api/config', json={'tls_enabled': False, 'tls_insecure_skip_verify': False}).get_json()['ok'] is True
         p_http, p_none, p_v2 = 20001, 20002, 20003
         for pub, inj in ((p_http, 'http'), (p_none, 'none'), (p_v2, 'proxy_v2')):
             rr = cc.post('/api/rules', json={'action': 'add', 'public_port': pub, 'target_host': '127.0.0.1', 'target_port': echo_port, 'inject_ip': inj}).get_json()
