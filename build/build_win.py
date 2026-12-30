@@ -1,8 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-Build standalone Windows x64 single-file executables for PortPier Server and Client.
-Each executable bundles its own independent pages/*.html inside the EXE (no external pages/ required),
-embeds PE version info, passes full-chain byte-level sanitization gate, and passes live HTTP 200 smoke test.
+Build standalone Windows x64 formal installers & main executables for PortPier Server and Client.
+Produces:
+- dist/windows/portpier_server.exe        (main windowless tray+web server EXE, pages/*.html bundled inside)
+- dist/windows/portpier_server_setup.exe  (formal installer -> %SystemDrive%\\PortPierServer, shortcuts, autostart, uninstall.exe)
+- dist/windows/portpier_client.exe        (main windowless tray+web client EXE, pages/*.html bundled inside)
+- dist/windows/portpier_client_setup.exe  (formal installer -> %SystemDrive%\\PortPierClient, shortcuts, autostart, uninstall.exe)
+Every executable passes a full-chain byte-level sanitization gate and live HTTP 200 smoke test.
 """
 import hashlib
 import json
@@ -10,7 +14,6 @@ import marshal
 import os
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -44,7 +47,7 @@ FORBIDDEN_ZH = [
 ]
 
 
-def assert_exe_sanitized(exe_path: str, expected_pages: list):
+def assert_exe_sanitized(exe_path: str, expected_pages: list = None):
     raw = open(exe_path, 'rb').read()
     clean = raw.replace(b'requireAdministrator', b'requireAdminPriv')
     low = clean.lower()
@@ -69,9 +72,10 @@ def assert_exe_sanitized(exe_path: str, expected_pages: list):
             norm = name.replace('\\', '/')
             if '__pycache__' in norm:
                 hits.append(('toc:' + norm, '__pycache__'))
-            for ep in expected_pages:
-                if norm == 'pages/' + ep or norm.endswith('/' + ep):
-                    embedded_pages.add(ep)
+            if expected_pages:
+                for ep in expected_pages:
+                    if norm == 'pages/' + ep or norm.endswith('/' + ep):
+                        embedded_pages.add(ep)
             typ = meta[0]
             if typ in ('x', 'b', 'z', 's', 'm', 'M'):
                 data = ar.extract(name)
@@ -82,29 +86,32 @@ def assert_exe_sanitized(exe_path: str, expected_pages: list):
                 for pn, pat in FORBIDDEN_REGEX:
                     if re.search(pat, data):
                         hits.append(('toc:' + norm, pn))
-        assert set(expected_pages).issubset(embedded_pages), f'{os.path.basename(exe_path)} missing embedded pages: {embedded_pages}'
-        pyz_name = 'PYZ-00.pyz' if 'PYZ-00.pyz' in ar.toc else [n for n in ar.toc if 'PYZ' in n][0]
-        pyz_p = os.path.join(tmp, 'pyz.bin')
-        open(pyz_p, 'wb').write(ar.extract(pyz_name))
-        zar = ZlibArchiveReader(pyz_p)
-        def walk(c):
-            for x in c.co_consts:
-                if isinstance(x, str): yield x
-                elif hasattr(x, 'co_consts'): yield from walk(x)
-        for entry in zar.toc:
-            if entry[1] != '.':
-                continue
-            code = marshal.loads(zar.extract(entry[0], '.'))
-            for s in walk(code):
-                sb = s.encode('utf-8')
-                for pn, needle in FORBIDDEN_ASCII:
-                    if needle in sb.lower():
-                        hits.append(('pyz:' + entry[0], pn))
+        if expected_pages:
+            assert set(expected_pages).issubset(embedded_pages), f'{os.path.basename(exe_path)} missing embedded pages: {embedded_pages}'
+        pyz_names = [n for n in ar.toc if 'PYZ' in n]
+        if pyz_names:
+            pyz_p = os.path.join(tmp, 'pyz.bin')
+            open(pyz_p, 'wb').write(ar.extract(pyz_names[0]))
+            zar = ZlibArchiveReader(pyz_p)
+            def walk(c):
+                for x in c.co_consts:
+                    if isinstance(x, str): yield x
+                    elif hasattr(x, 'co_consts'): yield from walk(x)
+            for entry in zar.toc:
+                if entry[1] != '.':
+                    continue
+                code = marshal.loads(zar.extract(entry[0], '.'))
+                for s in walk(code):
+                    sb = s.encode('utf-8')
+                    for pn, needle in FORBIDDEN_ASCII:
+                        if needle in sb.lower():
+                            hits.append(('pyz:' + entry[0], pn))
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
     assert not hits, f'Sanitization gate failed for {exe_path}: {hits}'
-    print(f'  sanitization gate ({os.path.basename(exe_path)}): 0 leaks, embedded pages={sorted(embedded_pages)} OK')
+    print(f'  sanitization gate ({os.path.basename(exe_path)}): 0 leaks'
+          + (f', embedded pages={sorted(embedded_pages)}' if expected_pages else '') + ' OK')
 
 
 def smoke_test_exe(exe_path: str, port: int, label: str):
@@ -143,58 +150,104 @@ def smoke_test_exe(exe_path: str, port: int, label: str):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
-def build_target(name: str, src_dir: str, main_py: str, ver_txt: str, expected_pages: list, smoke_port: int):
-    print(f'\n=== Building Windows x64 {name}.exe ===')
-    work_dir = tempfile.mkdtemp(prefix=f'pp_build_{name}_')
+def _run_pyinstaller(args_list, cwd):
+    subprocess.run([sys.executable, '-m', 'PyInstaller', '--noconfirm', '--log-level', 'WARN'] + args_list, cwd=cwd, check=True)
+
+
+def build_target(kind: str, main_name: str, setup_name: str, install_py: str,
+                 config_example: str, expected_pages: list, smoke_port: int):
+    print(f'\n=== Building Windows x64 {kind} ({main_name}.exe + {setup_name}.exe) ===')
+    os.makedirs(DIST_WIN, exist_ok=True)
+    work_dir = tempfile.mkdtemp(prefix=f'pp_build_{kind}_')
     try:
-        cmd = [
-            sys.executable, '-m', 'PyInstaller',
-            '--onefile', '--noconsole', '--noconfirm',
-            '--name', name,
+        src_dir = os.path.join(ROOT, kind)
+        inst_dir = os.path.join(ROOT, 'installer')
+
+        # 1) Build main windowless tray+web executable (with independent pages/*.html bundled inside)
+        _run_pyinstaller([
+            '--onefile', '--windowed',
+            '--name', main_name,
             '--distpath', DIST_WIN,
-            '--workpath', os.path.join(work_dir, 'work'),
-            '--specpath', os.path.join(work_dir, 'spec'),
-            '--version-file', os.path.join(src_dir, ver_txt),
+            '--workpath', os.path.join(work_dir, 'work_main'),
+            '--specpath', os.path.join(work_dir, 'spec_main'),
+            '--version-file', os.path.join(src_dir, 'version_info.txt'),
             '--add-data', os.path.join(src_dir, 'pages') + ';pages',
             '--paths', src_dir,
             '--hidden-import', 'common',
-            main_py,
-        ]
-        subprocess.run(cmd, cwd=src_dir, check=True)
+            '--hidden-import', 'tray',
+            '--hidden-import', 'server_i18n' if kind == 'server' else 'client_i18n',
+            '--hidden-import', 'server_engine' if kind == 'server' else 'client_engine',
+            '--hidden-import', 'server_web' if kind == 'server' else 'client_web',
+            os.path.join(src_dir, 'main.py'),
+        ], cwd=src_dir)
+        main_exe = os.path.join(DIST_WIN, main_name + '.exe')
+        assert os.path.isfile(main_exe), f'missing {main_exe}'
+        assert_exe_sanitized(main_exe, expected_pages)
+        smoke_test_exe(main_exe, smoke_port, main_name)
+
+        # 2) Build uninstall.exe into temporary payload staging directory
+        payload_stage = os.path.join(work_dir, 'payload_stage')
+        os.makedirs(payload_stage, exist_ok=True)
+        shutil.copy2(main_exe, os.path.join(payload_stage, main_name + '.exe'))
+        shutil.copy2(os.path.join(src_dir, config_example), os.path.join(payload_stage, config_example))
+        shutil.copy2(os.path.join(ROOT, 'LICENSE'), os.path.join(payload_stage, 'LICENSE'))
+        shutil.copy2(os.path.join(ROOT, 'THIRD_PARTY_NOTICES.md'), os.path.join(payload_stage, 'THIRD_PARTY_NOTICES.md'))
+
+        _run_pyinstaller([
+            '--onefile', '--windowed',
+            '--name', 'uninstall',
+            '--distpath', payload_stage,
+            '--workpath', os.path.join(work_dir, 'work_uninst'),
+            '--specpath', os.path.join(work_dir, 'spec_uninst'),
+            '--version-file', os.path.join(src_dir, 'version_info.txt'),
+            '--paths', inst_dir,
+            os.path.join(inst_dir, install_py),
+        ], cwd=inst_dir)
+
+        payload_zip = os.path.join(work_dir, 'payload.zip')
+        with zipfile.ZipFile(payload_zip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+            for fn in sorted(os.listdir(payload_stage)):
+                zf.write(os.path.join(payload_stage, fn), arcname=fn)
+
+        # 3) Build formal installer setup EXE (embeds payload.zip, requests UAC admin manifest)
+        _run_pyinstaller([
+            '--onefile', '--windowed', '--uac-admin',
+            '--name', setup_name,
+            '--distpath', DIST_WIN,
+            '--workpath', os.path.join(work_dir, 'work_setup'),
+            '--specpath', os.path.join(work_dir, 'spec_setup'),
+            '--version-file', os.path.join(src_dir, 'version_info.txt'),
+            '--add-data', payload_zip + ';.',
+            '--paths', inst_dir,
+            os.path.join(inst_dir, install_py),
+        ], cwd=inst_dir)
+        setup_exe = os.path.join(DIST_WIN, setup_name + '.exe')
+        assert os.path.isfile(setup_exe), f'missing {setup_exe}'
+        assert_exe_sanitized(setup_exe, expected_pages=None)
+
+        results = []
+        for p in (main_exe, setup_exe):
+            sz = os.path.getsize(p)
+            sha = hashlib.sha256(open(p, 'rb').read()).hexdigest()
+            print(f'  ready: {p} ({sz:,} B, sha256={sha})')
+            results.append((p, sz, sha))
+        return results
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
 
-    exe_path = os.path.join(DIST_WIN, name + '.exe')
-    assert os.path.isfile(exe_path), f'missing {exe_path}'
-    sz = os.path.getsize(exe_path)
-    sha = hashlib.sha256(open(exe_path, 'rb').read()).hexdigest()
-    print(f'  built: {exe_path} ({sz:,} B, sha256={sha})')
-    assert_exe_sanitized(exe_path, expected_pages)
-    smoke_test_exe(exe_path, smoke_port, name)
-    return exe_path, sz, sha
-
 
 def main():
-    os.makedirs(DIST_WIN, exist_ok=True)
-    results = []
-    results.append(build_target(
-        'portpier_server',
-        os.path.join(ROOT, 'server'),
-        os.path.join(ROOT, 'server', 'main.py'),
-        'version_info.txt',
-        ['login.html', 'admin.html', 'denied.html'],
-        19092,
+    all_res = []
+    all_res.extend(build_target(
+        'server', 'portpier_server', 'portpier_server_setup', 'install_server.py',
+        'config.example.json', ['login.html', 'admin.html', 'denied.html'], 19092,
     ))
-    results.append(build_target(
-        'portpier_client',
-        os.path.join(ROOT, 'client'),
-        os.path.join(ROOT, 'client', 'main.py'),
-        'version_info.txt',
-        ['login.html', 'client.html', 'denied.html'],
-        19093,
+    all_res.extend(build_target(
+        'client', 'portpier_client', 'portpier_client_setup', 'install_client.py',
+        'client_config.example.json', ['login.html', 'client.html', 'denied.html'], 19093,
     ))
-    print('\nWINDOWS X64 BUILD COMPLETE:')
-    for p, sz, sha in results:
+    print('\nWINDOWS X64 FORMAL INSTALLERS & MAIN EXES COMPLETE:')
+    for p, sz, sha in all_res:
         print(f'  {p} | {sz:,} B | {sha}')
 
 

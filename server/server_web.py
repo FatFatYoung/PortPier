@@ -25,7 +25,7 @@ VERSION = '2.0.0.0'
 DEFAULT_CONFIG = {
     'version': VERSION,
     'ui_lang': 'zh',
-    'web_port': 9000,
+    'web_port': 28764,
     'admin_mode': 'local',  # local / lan / internet
     'session_hours': 12,
     'control_port': 8024,
@@ -110,6 +110,7 @@ class ServerWebApp:
 
         self.app = Flask(__name__, template_folder=self.pages_dir)
         self.app.config['JSON_AS_ASCII'] = False
+        self._waitress_server = None
         self._register_routes()
 
     def _ensure_config(self):
@@ -775,14 +776,26 @@ class ServerWebApp:
                 return err
             return jsonify(ok=True, platform=cmn.detect_firewall_backend())
 
+    def stop_web(self):
+        try:
+            self.engine.stop()
+        except Exception:
+            pass
+        if self._waitress_server is not None:
+            try:
+                self._waitress_server.shutdown()
+            except Exception:
+                pass
+
     def run(self, host: str = None, port: int = None, auto_start: bool = True):
         cfg = self.load_config()
         bind_host = host or ('127.0.0.1' if cfg.get('admin_mode', 'local') == 'local' else '0.0.0.0')
-        bind_port = int(port or cfg.get('web_port', 9000))
+        bind_port = int(port or cfg.get('web_port', 28764))
         if auto_start and cfg.get('auto_start_server', True):
             self.engine.start(control_port=int(cfg.get('control_port', 8024)))
-        from waitress import serve
+        from waitress import create_server
         print('[PortPier Server v%s] Web console listening on http://%s:%d (OS: %s)' % (
             VERSION, bind_host, bind_port, cmn.detect_os_family(),
         ))
-        serve(self.app, host=bind_host, port=bind_port, threads=8)
+        self._waitress_server = create_server(self.app, host=bind_host, port=bind_port, threads=8)
+        self._waitress_server.run()
