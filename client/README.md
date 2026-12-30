@@ -22,7 +22,7 @@ Standalone, headless TCP port mapping client with a built-in Flask + Waitress we
   Open `http://127.0.0.1:28764/` (default credentials `admin` / `admin`, forced password change on first login).
 
 ### Built-in Web Console Features
-- **Connection Settings & Mapping Rules** — Relay server host/port/client ID/token/TLS configuration with poll-safe dirty-state protection, plus per-rule Visitor IP Injection (`none`, `http`, `proxy_v2`)
+- **Connection Settings & Mapping Rules** — Relay server host/port/client ID/token/TLS (enable, custom CA PEM, skip verify, max packet size) with poll-safe dirty-state protection, automatic reconnection, and per-rule Visitor IP Injection (`none`, spoof-proof `http` headers, or `proxy_v2` PROXY Protocol v2)
 - **Runtime Log & Visitor Log** — Separated daily archives under `logs/` with history-safe view-only clear cursors (clearing the UI view never deletes archived files on disk)
 - **Online Visitors & Traffic Curves** — Hourly/daily charts; Online Visitors counts only rules with Visitor IP Injection enabled, while Traffic counts all mapped rules
 

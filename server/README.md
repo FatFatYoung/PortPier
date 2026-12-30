@@ -22,7 +22,7 @@ Standalone, headless TCP relay server with a built-in Flask + Waitress web manag
   Open `http://127.0.0.1:28763/` (default credentials `admin` / `admin`, forced password change on first login).
 
 ### Built-in Web Console Features
-- **Online Clients / Client Management / Mapped Ports / Server Settings** — Live client status, token reset, allowed port ranges, TLS configuration, IP allowlists/blocklists, and dirty-state form protection against background polling
+- **Online Clients / Client Management / Mapped Ports / Server Settings** — Live client status & kick, client CRUD with token reset and allowed port ranges, control port reach mode (`intranet` / `lan` / `internet`), global port range, auto self-signed (`certgen.py`) or manual PEM TLS certificates, client/visitor IP allowlists & blocklists with denied visitor redirect URL, application-layer global firewall (`off` / `blacklist` / `whitelist`), trusted proxy IPs, and dirty-state form protection against background polling
 - **System Firewall Log** — Auto-adapts to Windows Defender Firewall (`ALLOW` / `DROP`), Linux (`ufw` / `firewalld` / `nftables` / `iptables` / `journalctl`), and macOS (`pf`) with structured Allowed / Blocked cards and counts
 - **Runtime Log & Visitor Log** — Separated daily archives under `logs/` with history-safe view-only clear cursors (clearing the UI view never deletes archived files on disk)
 - **Online Visitors & Traffic Curves** — Hourly/daily charts aggregated from local visitor logs
