@@ -1,8 +1,14 @@
 {
-  "username": "admin",
-  "password": "admin",
+  "version": "1.4.1.1",
+  "ui_lang": "zh",
+  "web_port": 9000,
+  "admin_mode": "local",
+  "session_hours": 12,
   "control_port": 8024,
-  "global_allowed_ports": "1000-20000",
+  "control_reach_mode": "internet",
+  "default_port_reach_mode": "internet",
+  "port_policies": {},
+  "global_port_range": "1000-65535",
   "client_ip_whitelist": "",
   "client_ip_blacklist": "",
   "visitor_ip_whitelist": "",
@@ -10,7 +16,14 @@
   "visitor_redirect_url": "",
   "trusted_proxies": "",
   "tls_enabled": false,
+  "tls_cert_mode": "manual",
   "tls_certfile": "",
   "tls_keyfile": "",
-  "max_packet_size": 1048576
+  "max_packet_size": 1048576,
+  "firewall": {
+    "mode": "off",
+    "blacklist": [],
+    "whitelist": []
+  },
+  "auto_start_server": true
 }

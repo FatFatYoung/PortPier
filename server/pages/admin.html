@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PortPier Relay Server</title>
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; background:#0b1220; color:#e2e8f0;
+           font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; font-size:14px; }
+    header { background:#111c30; border-bottom:1px solid #24304a; padding:12px 24px;
+             display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:16px; color:#f8fafc; }
+    .ver { font-size:12px; color:#94a3b8; font-weight:500; }
+    .hdr-right { display:flex; align-items:center; gap:8px; }
+    button { padding:7px 14px; border-radius:8px; border:1px solid #334155; background:#1e293b;
+             color:#e2e8f0; cursor:pointer; font-size:13px; }
+    button:hover { background:#273549; }
+    button.primary { background:#0284c7; border-color:#38bdf8; color:#fff; font-weight:600; }
+    button.primary:hover { background:#0369a1; }
+    button.danger { background:#dc2626; border-color:#ef4444; color:#fff; font-weight:600; }
+    button.danger:hover { background:#b91c1c; }
+    button.success { background:#16a34a; border-color:#22c55e; color:#fff; font-weight:600; }
+    button.sm { padding:4px 10px; font-size:12px; }
+    input, select, textarea { padding:7px 10px; border-radius:7px; border:1px solid #334155;
+                              background:#0f172a; color:#f8fafc; font-size:13px; outline:none; }
+    input:focus, select:focus, textarea:focus { border-color:#38bdf8; }
+    main { max-width:1380px; margin:18px auto; padding:0 20px 36px; display:flex; flex-direction:column; gap:16px; }
+    .panel { background:#131c2e; border:1px solid #24304a; border-radius:12px; padding:16px 18px; }
+    .statusbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+    .stats { display:flex; align-items:center; gap:20px; flex-wrap:wrap; }
+    .stat { display:flex; align-items:center; gap:6px; color:#cbd5e1; font-size:14px; }
+    .stat b { color:#38bdf8; font-size:16px; }
+    .dot { width:9px; height:9px; border-radius:50%; display:inline-block; }
+    .dot.on { background:#22c55e; box-shadow:0 0 8px #22c55e; }
+    .dot.off { background:#64748b; }
+    .tabs { display:flex; gap:4px; border-bottom:1px solid #24304a; margin-bottom:14px; flex-wrap:wrap; }
+    .tabs a { padding:8px 14px; color:#94a3b8; text-decoration:none; cursor:pointer;
+              border-bottom:2px solid transparent; font-size:13.5px; font-weight:500; }
+    .tabs a.on { color:#38bdf8; border-bottom-color:#38bdf8; }
+    .log-tabs a.on { color:#f8fafc; border-bottom-color:#38bdf8; }
+    table { width:100%; border-collapse:collapse; font-size:13.5px; }
+    th, td { text-align:left; padding:9px 10px; border-bottom:1px solid #1e293b; }
+    th { color:#94a3b8; font-weight:600; font-size:12.5px; }
+    .muted { color:#94a3b8; font-size:12.5px; }
+    .badge { display:inline-block; padding:2px 8px; border-radius:99px; font-size:11.5px; font-weight:600; }
+    .badge.on { background:#0f2e22; color:#4ade80; border:1px solid #166534; }
+    .badge.off { background:#1e293b; color:#94a3b8; border:1px solid #334155; }
+    .badge.warn { background:#2b1f0d; color:#fbbf24; border:1px solid #854d0e; }
+    .badge.blue { background:#0c2a3d; color:#38bdf8; border:1px solid #0369a1; }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+    .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; }
+    .field { display:flex; flex-direction:column; gap:5px; margin-bottom:10px; }
+    .field label { font-size:12.5px; color:#94a3b8; }
+    .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    .bottom-log-box, .bottom-vis-box { background:#0f172a; border:1px solid #24304a; border-radius:8px;
+                                      padding:12px; min-height:190px; max-height:320px; overflow:auto;
+                                      font-family:Consolas,"Cascadia Mono",monospace; font-size:12px; line-height:1.65; }
+    .log-topbar { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:10px; }
+    .log-tabs { display:flex; gap:6px; }
+    .log-tabs a { padding:6px 14px; border-radius:8px; background:#0f172a; border:1px solid #24304a;
+                  color:#94a3b8; cursor:pointer; text-decoration:none; font-size:13px; }
+    .log-tabs a.on { background:#0284c7; border-color:#38bdf8; color:#fff; font-weight:600; }
+    .vis-subtabs { display:flex; gap:8px; margin-bottom:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+    .vis-subtabs a { padding:4px 12px; border-radius:6px; background:#0f172a; border:1px solid #334155;
+                     color:#94a3b8; cursor:pointer; text-decoration:none; font-size:12.5px; }
+    .vis-subtabs a.on { background:#1d4ed8; border-color:#60a5fa; color:#fff; font-weight:600; }
+    .vis-ts { color:#64748b; }
+    .vis-line-allow { color:#86efac; }
+    .vis-line-deny { color:#fca5a5; }
+    .del-link { color:#f87171; cursor:pointer; font-weight:600; }
+    .del-link:hover { text-decoration:underline; }
+    .toast { position:fixed; right:20px; bottom:20px; background:#0f172a; border:1px solid #38bdf8;
+             color:#f8fafc; padding:10px 16px; border-radius:10px; font-size:13px; display:none; z-index:99; }
+    /* Charts */
+    .chartcard { background:#0f172a; border:1px solid #283548; border-radius:10px; padding:14px 16px 10px; }
+    .charthead { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+    .pill { padding:4px 11px; border-radius:99px; background:#1e293b; border:1px solid #334155;
+            color:#94a3b8; cursor:pointer; font-size:12px; }
+    .pill.on { background:#0284c7; border-color:#38bdf8; color:#fff; font-weight:600; }
+    .dtrig { padding:4px 10px; border-radius:7px; background:#1e293b; border:1px solid #334155;
+             color:#cbd5e1; cursor:pointer; font-size:12px; margin-left:auto; }
+    .chart-wrap { position:relative; }
+    .chart-svg { width:100%; height:auto; display:block; }
+    .dpop { position:absolute; right:0; top:34px; z-index:30; background:#1e293b; border:1px solid #334155;
+            border-radius:10px; padding:12px; width:520px; max-width:100%; display:none; }
+    .dp-months { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+    .dp-nav { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; font-size:12.5px; }
+    .dp-nav a { cursor:pointer; padding:2px 8px; color:#38bdf8; }
+    .dp-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; text-align:center; font-size:11.5px; }
+    .dp-grid .wd { color:#64748b; padding:3px 0; }
+    .dp-grid .dd { padding:4px 0; border-radius:4px; cursor:pointer; }
+    .dp-grid .dd:hover { background:#273549; }
+    .dp-grid .dd.inr { background:#0c4a6e; color:#bae6fd; }
+    .dp-grid .dd.end { background:#0284c7; color:#fff; font-weight:700; }
+    .dp-foot { margin-top:10px; border-top:1px solid #334155; padding-top:8px; font-size:12px; color:#94a3b8;
+               display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+    .dp-foot b { color:#38bdf8; }
+    @media (max-width:900px) { .grid2,.grid3 { grid-template-columns:1fr; } }
+  </style>
+</head>
+<body data-lang="{{LANG}}" data-logged="{{LOGGED_IN}}" data-must-change="{{MUST_CHANGE}}">
+  <div id="login-root"></div>
+  <div id="app-root" style="display:none">
+    <header>
+      <div class="brand">
+        <span>PortPier</span>
+        <span class="ver" id="app-ver">v{{VERSION}}</span>
+      </div>
+      <div class="hdr-right">
+        <span class="muted" id="hdr-os"></span>
+        <button class="sm" id="btn-lang" onclick="toggleLang()">English</button>
+        <button class="sm" id="btn-logout" onclick="doLogout()">Sign Out</button>
+      </div>
+    </header>
+
+    <main>
+      <!-- 顶部主控状态栏 -->
+      <div class="panel statusbar">
+        <div class="stats">
+          <div class="stat"><span class="dot off" id="srv-dot"></span><span id="srv-status-text">-</span></div>
+          <div class="stat"><span data-i18n="lbl_online_clients">Online clients</span>：<b id="st-online">0</b></div>
+          <div class="stat"><span data-i18n="lbl_control_port">Control port</span>：<b id="st-ctrl-port">8024</b></div>
+          <div class="stat"><span data-i18n="lbl_total_streams">Total streams</span>：<b id="st-total-streams">0</b></div>
+        </div>
+        <div class="row">
+          <button class="success" id="btn-start-srv" onclick="ctrlServer('start')" data-i18n="btn_start">Start Server</button>
+          <button class="danger" id="btn-stop-srv" onclick="ctrlServer('stop')" data-i18n="btn_stop" style="display:none">Stop Server</button>
+          <button class="sm" onclick="loadAll()" data-i18n="btn_refresh">Refresh</button>
+        </div>
+      </div>
+
+      <!-- 上半区：四子页签管理 -->
+      <div class="panel">
+        <div class="tabs">
+          <a id="mtab-online" class="on" onclick="showMgmtTab('online')" data-i18n="tab_online">Online Clients</a>
+          <a id="mtab-clients" onclick="showMgmtTab('clients')" data-i18n="tab_clients">Client Management</a>
+          <a id="mtab-ports" onclick="showMgmtTab('ports')" data-i18n="tab_ports">Mapped Ports</a>
+          <a id="mtab-settings" onclick="showMgmtTab('settings')" data-i18n="tab_settings">Server Settings</a>
+          <a id="mtab-fw" onclick="showMgmtTab('fw')" data-i18n="tab_firewall">System Firewall Log</a>
+        </div>
+
+        <!-- 子页签 1：在线客户端 -->
+        <div id="mpane-online">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_client_id">Client ID</th>
+                <th data-i18n="col_peer">Peer IP:Port</th>
+                <th data-i18n="col_connected_at">Connected At</th>
+                <th data-i18n="col_active_streams">Active Streams</th>
+                <th data-i18n="col_rules">Rules</th>
+                <th data-i18n="col_action">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="online-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- 子页签 2：客户端管理 -->
+        <div id="mpane-clients" style="display:none">
+          <div class="row" style="margin-bottom:12px;padding:10px;background:#0f172a;border-radius:8px;border:1px solid #24304a">
+            <input id="new-cid" placeholder="Client ID" style="width:160px">
+            <input id="new-tok" placeholder="Token (optional, auto-gen if empty)" style="width:240px">
+            <input id="new-ports" placeholder="Allowed ports (e.g. 1000-65535)" style="width:220px">
+            <button class="primary sm" onclick="addClient()" data-i18n="btn_add">Add</button>
+          </div>
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_client_id">Client ID</th>
+                <th data-i18n="col_allowed_ports">Allowed Ports</th>
+                <th data-i18n="col_status">Status</th>
+                <th data-i18n="col_peer">Peer IP:Port</th>
+                <th data-i18n="col_action">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="clients-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- 子页签 3：映射端口 -->
+        <div id="mpane-ports" style="display:none">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_public_port">Public Port</th>
+                <th data-i18n="col_client_id">Client ID</th>
+                <th data-i18n="col_target">Local Target</th>
+                <th data-i18n="col_reach">Reach Mode</th>
+                <th data-i18n="col_active_streams">Active Streams</th>
+              </tr>
+            </thead>
+            <tbody id="ports-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- 子页签 4：服务端设置 -->
+        <div id="mpane-settings" style="display:none">
+          <div class="grid3">
+            <div>
+              <div class="field">
+                <label data-i18n="set_control_port">Control Port</label>
+                <input id="cfg-control-port" type="number" min="1" max="65535" value="8024">
+              </div>
+              <div class="field">
+                <label data-i18n="set_control_reach">Control Port Reach Mode</label>
+                <select id="cfg-control-reach">
+                  <option value="intranet" data-i18n="mode_intranet">Local only</option>
+                  <option value="lan" data-i18n="mode_lan">Local + LAN</option>
+                  <option value="internet" data-i18n="mode_internet">Internet</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="set_global_ports">Global Port Range</label>
+                <input id="cfg-global-ports" placeholder="1000-65535">
+              </div>
+              <div class="field">
+                <label data-i18n="set_max_pkt">Max Packet Size (bytes)</label>
+                <input id="cfg-max-pkt" type="number" value="1048576">
+              </div>
+            </div>
+            <div>
+              <div class="field">
+                <label data-i18n="set_client_wl">Client IP Whitelist</label>
+                <input id="cfg-client-wl" placeholder="">
+              </div>
+              <div class="field">
+                <label data-i18n="set_client_bl">Client IP Blacklist</label>
+                <input id="cfg-client-bl" placeholder="">
+              </div>
+              <div class="field">
+                <label data-i18n="set_visitor_wl">Visitor IP Whitelist</label>
+                <input id="cfg-visitor-wl" placeholder="">
+              </div>
+              <div class="field">
+                <label data-i18n="set_visitor_bl">Visitor IP Blacklist</label>
+                <input id="cfg-visitor-bl" placeholder="">
+              </div>
+              <div class="field">
+                <label data-i18n="set_visitor_redir">Denied Visitor Redirect URL</label>
+                <input id="cfg-visitor-redir" placeholder="https://...">
+              </div>
+            </div>
+            <div>
+              <div class="field">
+                <label data-i18n="set_tls">Control Channel TLS</label>
+                <div class="row">
+                  <label><input type="checkbox" id="cfg-tls-en"> <span data-i18n="set_tls">Enable TLS</span></label>
+                  <label><input type="checkbox" id="cfg-tls-auto"> <span data-i18n="set_tls_auto">Auto self-signed</span></label>
+                </div>
+              </div>
+              <div class="field">
+                <label data-i18n="set_tls_cert">Certificate Path (PEM)</label>
+                <input id="cfg-tls-cert">
+              </div>
+              <div class="field">
+                <label data-i18n="set_tls_key">Private Key Path (PEM)</label>
+                <input id="cfg-tls-key">
+              </div>
+              <div class="field">
+                <label data-i18n="set_admin_mode">Admin Console Reach Mode</label>
+                <select id="cfg-admin-mode">
+                  <option value="local" data-i18n="mode_local">Local only (127.0.0.1)</option>
+                  <option value="lan" data-i18n="mode_lan">Local + LAN</option>
+                  <option value="internet" data-i18n="mode_internet">Internet</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="fw_mode_off">Global Firewall</label>
+                <select id="cfg-fw-mode">
+                  <option value="off" data-i18n="fw_mode_off">Off</option>
+                  <option value="blacklist" data-i18n="fw_mode_bl">Blacklist</option>
+                  <option value="whitelist" data-i18n="fw_mode_wl">Whitelist</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="set_trusted_proxies">Trusted Proxy IPs</label>
+                <input id="cfg-trusted-proxies">
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:6px">
+            <button class="primary" onclick="saveSettings()" data-i18n="btn_save">Save Settings</button>
+          </div>
+        </div>
+
+        <!-- 子页签 5：系统自动适配的防火墙日志 -->
+        <div id="mpane-fw" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+            <div class="muted" id="fw-info-note">-</div>
+            <div class="row">
+              <button class="sm" onclick="loadFirewallLogs()" data-i18n="btn_refresh">Refresh</button>
+              <button class="sm primary" id="btn-fw-enable" onclick="enableFirewallLog()" data-i18n="btn_enable_fw">Enable System Firewall Log</button>
+            </div>
+          </div>
+          <div class="grid2">
+            <div>
+              <h4 style="margin:0 0 8px;font-size:13.5px;color:#86efac" data-i18n="fw_allowed">System Allowed Records</h4>
+              <pre id="fw-allowed-box" class="bottom-log-box" style="min-height:150px">-</pre>
+            </div>
+            <div>
+              <h4 style="margin:0 0 8px;font-size:13.5px;color:#fca5a5" data-i18n="fw_blocked">System Blocked Records</h4>
+              <pre id="fw-blocked-box" class="bottom-log-box" style="min-height:150px">-</pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 下半区：通栏满宽日志面板（运行日志 / 访客日志 标签切换，与 PortFleet 完全一致） -->
+      <div class="panel">
+        <div class="log-topbar">
+          <div class="log-tabs">
+            <a id="logtab-runtime" class="on" onclick="showLogTab('runtime')" data-i18n="subtab_runtime_log">Runtime Log</a>
+            <a id="logtab-visitors" onclick="showLogTab('visitors')" data-i18n="subtab_visitor_log">Visitor Log</a>
+          </div>
+          <div id="logtools-runtime" class="row">
+            <input type="date" id="rt-log-date" onchange="loadRuntimeLogs(true)">
+            <button class="sm" onclick="setRuntimeLogToday()" data-i18n="btn_today">Today</button>
+            <button class="sm" onclick="loadRuntimeLogs(true)" data-i18n="btn_refresh">Refresh</button>
+            <button class="sm danger" onclick="clearRuntimeLogView()" data-i18n="btn_clear_log">Clear</button>
+          </div>
+          <div id="logtools-visitors" class="row" style="display:none">
+            <input type="date" id="vis-log-date" onchange="loadVisitorLogs(true)">
+            <button class="sm" onclick="setVisitorLogToday()" data-i18n="btn_today">Today</button>
+            <button class="sm" onclick="loadVisitorLogs(true)" data-i18n="btn_refresh">Refresh</button>
+            <button class="sm danger" onclick="clearVisitorLogView()" data-i18n="btn_clear_log">Clear</button>
+          </div>
+        </div>
+
+        <div id="logpane-runtime">
+          <pre id="rt-log-box" class="bottom-log-box">-</pre>
+        </div>
+
+        <div id="logpane-visitors" style="display:none">
+          <div class="vis-subtabs">
+            <div class="row">
+              <a id="vistab-allowed" class="on" onclick="showVisSub('allowed')" data-i18n="vis_allowed">Allowed Records</a>
+              <a id="vistab-blocked" onclick="showVisSub('blocked')" data-i18n="vis_blocked">Blocked Records</a>
+            </div>
+            <div class="muted" id="vis-stats">-</div>
+          </div>
+          <div id="vis-box" class="bottom-vis-box"></div>
+        </div>
+      </div>
+
+      <!-- 最下方：在线访客曲线图 + 访问量曲线图（与 PortFleet 一致） -->
+      <div class="panel">
+        <h3 style="margin:0 0 10px;font-size:15px" data-i18n="chart_uv">Online Visitors</h3>
+        <div class="chartcard">
+          <div class="charthead">
+            <span class="pill on" id="uv-pr-today" onclick="dpPreset('uv','today')" data-i18n="pr_today">Today</span>
+            <span class="pill" id="uv-pr-yesterday" onclick="dpPreset('uv','yesterday')" data-i18n="pr_yesterday">Yesterday</span>
+            <span class="pill" id="uv-pr-7" onclick="dpPreset('uv',7)" data-i18n="pr_7">Last 7d</span>
+            <span class="pill" id="uv-pr-30" onclick="dpPreset('uv',30)" data-i18n="pr_30">Last 30d</span>
+            <span class="pill" id="uv-pr-90" onclick="dpPreset('uv',90)" data-i18n="pr_90">Last 90d</span>
+            <span class="dtrig" id="uv-trig" onclick="dpToggle('uv')"><span id="uv-range">-</span> &#128197;</span>
+          </div>
+          <div class="chart-wrap">
+            <div class="dpop" id="uv-pop">
+              <div class="dp-months">
+                <div>
+                  <div class="dp-nav"><a onclick="dpNav('uv',-1)">&#8249;</a><span id="uv-m1">-</span><span style="width:20px"></span></div>
+                  <div class="dp-grid" id="uv-g1"></div>
+                </div>
+                <div>
+                  <div class="dp-nav"><span style="width:20px"></span><span id="uv-m2">-</span><a onclick="dpNav('uv',1)">&#8250;</a></div>
+                  <div class="dp-grid" id="uv-g2"></div>
+                </div>
+              </div>
+              <div class="dp-foot">
+                <span data-i18n="dp_start">Start date</span>: <b id="uv-s1">-</b>
+                <span data-i18n="dp_end">End date</span>: <b id="uv-s2">-</b>
+                <button class="sm primary" onclick="dpApply('uv')" data-i18n="dp_apply">Apply</button>
+              </div>
+            </div>
+            <div id="uv-chart"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin:0 0 10px;font-size:15px" data-i18n="chart_hits">Traffic</h3>
+        <div class="chartcard">
+          <div class="charthead">
+            <span class="pill on" id="hits-pr-today" onclick="dpPreset('hits','today')" data-i18n="pr_today">Today</span>
+            <span class="pill" id="hits-pr-yesterday" onclick="dpPreset('hits','yesterday')" data-i18n="pr_yesterday">Yesterday</span>
+            <span class="pill" id="hits-pr-7" onclick="dpPreset('hits',7)" data-i18n="pr_7">Last 7d</span>
+            <span class="pill" id="hits-pr-30" onclick="dpPreset('hits',30)" data-i18n="pr_30">Last 30d</span>
+            <span class="pill" id="hits-pr-90" onclick="dpPreset('hits',90)" data-i18n="pr_90">Last 90d</span>
+            <span class="dtrig" id="hits-trig" onclick="dpToggle('hits')"><span id="hits-range">-</span> &#128197;</span>
+          </div>
+          <div class="chart-wrap">
+            <div class="dpop" id="hits-pop">
+              <div class="dp-months">
+                <div>
+                  <div class="dp-nav"><a onclick="dpNav('hits',-1)">&#8249;</a><span id="hits-m1">-</span><span style="width:20px"></span></div>
+                  <div class="dp-grid" id="hits-g1"></div>
+                </div>
+                <div>
+                  <div class="dp-nav"><span style="width:20px"></span><span id="hits-m2">-</span><a onclick="dpNav('hits',1)">&#8250;</a></div>
+                  <div class="dp-grid" id="hits-g2"></div>
+                </div>
+              </div>
+              <div class="dp-foot">
+                <span data-i18n="dp_start">Start date</span>: <b id="hits-s1">-</b>
+                <span data-i18n="dp_end">End date</span>: <b id="hits-s2">-</b>
+                <button class="sm primary" onclick="dpApply('hits')" data-i18n="dp_apply">Apply</button>
+              </div>
+            </div>
+            <div id="hits-chart"></div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let LANG = document.body.dataset.lang || 'zh';
+    let LOGGED = document.body.dataset.logged === '1';
+    let UI = {};
+    let _mgmtTab = 'online';
+    let _logTab = 'runtime';
+    let _visSub = 'allowed';
+    let _rtRaw = [];
+    let _rtShown = [];
+    let _rtClearCursor = {};
+    let _visRawAllowed = [];
+    let _visRawBlocked = [];
+    let _visAllowed = [];
+    let _visBlocked = [];
+    let _visClearCursor = {};
+    let _lastState = null;
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function t(k, vars) {
+      let s = (UI[LANG] && UI[LANG][k]) || (UI.en && UI.en[k]) || k;
+      if (vars) Object.keys(vars).forEach(vk => { s = s.replaceAll('{' + vk + '}', vars[vk]); });
+      return s;
+    }
+    function toast(msg) {
+      const el = $('toast'); el.textContent = msg; el.style.display = 'block';
+      clearTimeout(window._toastT); window._toastT = setTimeout(() => { el.style.display = 'none'; }, 2400);
+    }
+    async function api(url, body) {
+      const opt = body !== undefined
+        ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}
+        : {method:'GET'};
+      const r = await fetch(url, opt);
+      const d = await r.json();
+      if (!r.ok && r.status === 401) { LOGGED = false; renderGate(); throw new Error('unauthorized'); }
+      return d;
+    }
+    async function loadI18n() {
+      const d = await api('/api/i18n');
+      UI = d.ui || {};
+    }
+    function applyLang() {
+      document.documentElement.lang = LANG;
+      $('btn-lang').textContent = t('lang_toggle');
+      $('btn-logout').textContent = t('logout');
+      document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+      ['uv', 'hits'].forEach(p => { if (DP[p]) $(p + '-range').textContent = dpText(p); });
+      if (_lastState) renderState(_lastState);
+      renderRuntimeLog();
+      renderVisitorLog();
+      drawChart('uv'); drawChart('hits');
+    }
+    async function toggleLang() {
+      LANG = LANG === 'zh' ? 'en' : 'zh';
+      await api('/api/lang', {lang: LANG});
+      applyLang();
+    }
+    function renderGate() {
+      if (LOGGED) {
+        $('login-root').style.display = 'none';
+        $('app-root').style.display = '';
+      } else {
+        $('app-root').style.display = 'none';
+        $('login-root').style.display = '';
+        fetch('/pages/login.html').then(r => r.text()).then(html => {
+          document.open(); document.write(html); document.close();
+        });
+      }
+    }
+    async function doLogout() {
+      await api('/api/logout', {});
+      location.reload();
+    }
+
+    function showMgmtTab(tab) {
+      _mgmtTab = tab;
+      ['online','clients','ports','settings','fw'].forEach(k => {
+        $('mpane-' + k).style.display = k === tab ? '' : 'none';
+        $('mtab-' + k).className = k === tab ? 'on' : '';
+      });
+      if (tab === 'fw') loadFirewallLogs();
+    }
+
+    function renderState(d) {
+      _lastState = d;
+      const rs = d.relay_server_status || {};
+      $('app-ver').textContent = 'v' + (d.version || '');
+      $('hdr-os').textContent = (d.platform && d.platform.os_name ? d.platform.os_name : '');
+      $('srv-dot').className = 'dot ' + (rs.running ? 'on' : 'off');
+      $('srv-status-text').textContent = rs.running ? t('running') : t('stopped');
+      $('st-online').textContent = String(rs.online_count || 0);
+      $('st-ctrl-port').textContent = String(rs.control_port || 8024);
+      $('st-total-streams').textContent = String(rs.total_streams || 0);
+      $('btn-start-srv').style.display = rs.running ? 'none' : '';
+      $('btn-stop-srv').style.display = rs.running ? '' : 'none';
+
+      // Online clients
+      const ocs = rs.online_clients || [];
+      $('online-tbody').innerHTML = ocs.map(c =>
+        `<tr><td><span class="dot on"></span> <b>${esc(c.client_id)}</b></td><td>${esc(c.ip)}:${esc(c.port)}</td>` +
+        `<td>${esc(c.connected_at || '-')}</td><td>${c.active_streams || 0}</td><td>${(c.rules||[]).length}</td>` +
+        `<td><span class="del-link" onclick="kickClient('${esc(c.client_id)}')">${esc(t('btn_kick'))}</span></td></tr>`
+      ).join('') || `<tr><td colspan="6" class="muted">${esc(t('empty_online'))}</td></tr>`;
+
+      // Configured clients
+      const cls = d.clients || [];
+      $('clients-tbody').innerHTML = cls.map(c => {
+        const stBadge = !c.enabled ? `<span class="badge off">${esc(t('status_disabled'))}</span>`
+          : (c.online ? `<span class="badge on">${esc(t('status_online'))}</span>` : `<span class="badge blue">${esc(t('status_offline'))}</span>`);
+        return `<tr><td><b>${esc(c.client_id)}</b></td><td>${esc(c.allowed_ports || '-')}</td><td>${stBadge}</td>` +
+          `<td>${c.online ? esc(c.ip + ':' + c.port) : '-'}</td>` +
+          `<td class="row">` +
+          `<button class="sm" onclick="resetToken('${esc(c.client_id)}')">${esc(t('btn_reset_token'))}</button>` +
+          `<button class="sm" onclick="toggleClient('${esc(c.client_id)}')">${esc(c.enabled ? t('status_disabled') : t('status_enabled'))}</button>` +
+          `<button class="sm danger" onclick="delClient('${esc(c.client_id)}')">${esc(t('btn_del'))}</button></td></tr>`;
+      }).join('') || `<tr><td colspan="5" class="muted">${esc(t('empty_clients'))}</td></tr>`;
+
+      // Active mapped ports
+      const aps = rs.active_ports || [];
+      $('ports-tbody').innerHTML = aps.map(p =>
+        `<tr><td><b>${esc(p.public_port)}</b></td><td>${esc(p.client_id)}</td><td>${esc(p.target)}</td>` +
+        `<td><span class="badge blue">${esc(p.reach_mode)}</span></td><td>${p.active_streams || 0}</td></tr>`
+      ).join('') || `<tr><td colspan="5" class="muted">${esc(t('empty_ports'))}</td></tr>`;
+
+      // Settings form (only populate if not actively focused)
+      const cfg = d.config || {};
+      const setVal = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.value = v; };
+      const setChk = (id, v) => { const el = $(id); if (el && document.activeElement !== el) el.checked = !!v; };
+      setVal('cfg-control-port', cfg.control_port || 8024);
+      setVal('cfg-control-reach', cfg.control_reach_mode || 'internet');
+      setVal('cfg-global-ports', cfg.global_port_range || '1000-65535');
+      setVal('cfg-max-pkt', cfg.max_packet_size || 1048576);
+      setVal('cfg-client-wl', cfg.client_ip_whitelist || '');
+      setVal('cfg-client-bl', cfg.client_ip_blacklist || '');
+      setVal('cfg-visitor-wl', cfg.visitor_ip_whitelist || '');
+      setVal('cfg-visitor-bl', cfg.visitor_ip_blacklist || '');
+      setVal('cfg-visitor-redir', cfg.visitor_redirect_url || '');
+      setChk('cfg-tls-en', cfg.tls_enabled);
+      setChk('cfg-tls-auto', cfg.tls_cert_mode === 'auto');
+      setVal('cfg-tls-cert', cfg.tls_certfile || '');
+      setVal('cfg-tls-key', cfg.tls_keyfile || '');
+      setVal('cfg-admin-mode', cfg.admin_mode || 'local');
+      setVal('cfg-fw-mode', (cfg.firewall && cfg.firewall.mode) || 'off');
+      setVal('cfg-trusted-proxies', cfg.trusted_proxies || '');
+    }
+
+    async function loadAll() {
+      try {
+        const d = await api('/api/state');
+        if (d.ok) renderState(d);
+        if (_logTab === 'runtime') await loadRuntimeLogs(false);
+        else await loadVisitorLogs(false);
+      } catch (e) {}
+    }
+
+    async function ctrlServer(action) {
+      const r = await api('/api/server', {action});
+      if (!r.ok) { toast(r.error || r.message || 'Error'); return; }
+      loadAll();
+    }
+    async function kickClient(cid) {
+      if (!confirm(t('confirm_kick_client', {id:cid}))) return;
+      await api('/api/server', {action:'kick', client_id:cid});
+      loadAll();
+    }
+    async function addClient() {
+      const cid = $('new-cid').value.trim();
+      const tok = $('new-tok').value.trim();
+      const ap = $('new-ports').value.trim();
+      const r = await api('/api/clients', {action:'add', client_id:cid, token:tok, allowed_ports:ap});
+      if (!r.ok) { toast(r.error || 'Error'); return; }
+      $('new-cid').value = ''; $('new-tok').value = ''; $('new-ports').value = '';
+      if (r.token) alert(t('prompt_token') + '\n' + r.token);
+      loadAll();
+    }
+    async function resetToken(cid) {
+      const r = await api('/api/clients', {action:'reset_token', client_id:cid});
+      if (!r.ok) { toast(r.error || 'Error'); return; }
+      alert(t('prompt_token') + '\n' + r.token);
+    }
+    async function toggleClient(cid) {
+      await api('/api/clients', {action:'toggle', client_id:cid});
+      loadAll();
+    }
+    async function delClient(cid) {
+      if (!confirm(t('confirm_del_client', {id:cid}))) return;
+      const pw = prompt(t('prompt_admin_pw')) || '';
+      const r = await api('/api/clients', {action:'del', client_id:cid, admin_password:pw});
+      if (!r.ok) { toast(r.error || 'Error'); return; }
+      loadAll();
+    }
+    async function saveSettings() {
+      const r = await api('/api/settings', {
+        control_port: parseInt($('cfg-control-port').value, 10),
+        control_reach_mode: $('cfg-control-reach').value,
+        global_port_range: $('cfg-global-ports').value,
+        max_packet_size: parseInt($('cfg-max-pkt').value, 10),
+        client_ip_whitelist: $('cfg-client-wl').value,
+        client_ip_blacklist: $('cfg-client-bl').value,
+        visitor_ip_whitelist: $('cfg-visitor-wl').value,
+        visitor_ip_blacklist: $('cfg-visitor-bl').value,
+        visitor_redirect_url: $('cfg-visitor-redir').value,
+        tls_enabled: $('cfg-tls-en').checked,
+        tls_cert_mode: $('cfg-tls-auto').checked ? 'auto' : 'manual',
+        tls_certfile: $('cfg-tls-cert').value,
+        tls_keyfile: $('cfg-tls-key').value,
+        admin_mode: $('cfg-admin-mode').value,
+        trusted_proxies: $('cfg-trusted-proxies').value,
+        firewall: {mode: $('cfg-fw-mode').value, blacklist: [], whitelist: []},
+      });
+      if (!r.ok) { toast(r.error || 'Error'); return; }
+      toast(t('toast_saved'));
+      loadAll();
+    }
+
+    async function loadFirewallLogs() {
+      const r = await api('/api/firewall/logs');
+      const info = r.info || {};
+      $('fw-info-note').textContent = (LANG === 'zh' ? info.note_zh : info.note_en) || info.backend_name || '';
+      $('btn-fw-enable').style.display = info.can_enable_via_cmd ? '' : 'none';
+      const al = r.allowed || [], bl = r.blocked || [];
+      $('fw-allowed-box').textContent = al.length ? al.map(x => `[${x.ts}] ${x.action} ${x.protocol} ${x.src_ip}:${x.src_port} -> ${x.dst_ip}:${x.dst_port}`).join('\n') : t('fw_empty');
+      $('fw-blocked-box').textContent = bl.length ? bl.map(x => `[${x.ts}] ${x.action} ${x.protocol} ${x.src_ip}:${x.src_port} -> ${x.dst_ip}:${x.dst_port}`).join('\n') : t('fw_empty');
+    }
+    async function enableFirewallLog() {
+      const r = await api('/api/firewall/enable', {});
+      if (!r.ok) { toast(r.message || 'Error'); return; }
+      toast(t('toast_saved'));
+      loadFirewallLogs();
+    }
+
+    // ==================== 运行日志 & 访客日志（与 PortFleet 一致，清空仅清视图游标绝不删本地文件） ====================
+    function todayStr() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+    }
+    function visKey(e) {
+      if (!e) return '';
+      return [e.ts||'',e.action||'',e.ip||'',e.port||'',e.public_port||'',e.path||'',e.reason||''].join('|');
+    }
+    function applyListCursor(rows, cur) {
+      if (!cur || (!cur.count && !cur.lastKey)) return rows || [];
+      if (!rows || !rows.length) return [];
+      if (cur.count > 0 && rows.length >= cur.count && (!cur.lastKey || visKey(rows[cur.count-1]) === cur.lastKey)) return rows.slice(cur.count);
+      if (cur.lastKey) {
+        for (let i = rows.length - 1; i >= 0; i--) if (visKey(rows[i]) === cur.lastKey) return rows.slice(i + 1);
+      }
+      if (cur.lastTs) return rows.filter(r => String(r.ts || '') > cur.lastTs);
+      return rows;
+    }
+    function showLogTab(tab) {
+      _logTab = tab === 'visitors' ? 'visitors' : 'runtime';
+      $('logpane-runtime').style.display = _logTab === 'runtime' ? '' : 'none';
+      $('logpane-visitors').style.display = _logTab === 'visitors' ? '' : 'none';
+      $('logtools-runtime').style.display = _logTab === 'runtime' ? 'flex' : 'none';
+      $('logtools-visitors').style.display = _logTab === 'visitors' ? 'flex' : 'none';
+      $('logtab-runtime').className = _logTab === 'runtime' ? 'on' : '';
+      $('logtab-visitors').className = _logTab === 'visitors' ? 'on' : '';
+      if (_logTab === 'runtime') loadRuntimeLogs(true);
+      else loadVisitorLogs(true);
+    }
+    function showVisSub(sub) {
+      _visSub = sub === 'blocked' ? 'blocked' : 'allowed';
+      $('vistab-allowed').className = _visSub === 'allowed' ? 'on' : '';
+      $('vistab-blocked').className = _visSub === 'blocked' ? 'on' : '';
+      renderVisitorLog();
+    }
+    function setRuntimeLogToday() { $('rt-log-date').value = todayStr(); loadRuntimeLogs(true); }
+    function setVisitorLogToday() { $('vis-log-date').value = todayStr(); loadVisitorLogs(true); }
+
+    async function loadRuntimeLogs(force) {
+      if (!$('rt-log-date').value) $('rt-log-date').value = todayStr();
+      const d = $('rt-log-date').value || todayStr();
+      try {
+        const r = await api('/api/logs/runtime?date=' + encodeURIComponent(d) + '&lines=400');
+        if (r && r.ok) {
+          _rtRaw = r.lines || [];
+          const cur = _rtClearCursor[d];
+          if (cur && cur.count > 0) {
+            if (_rtRaw.length >= cur.count && _rtRaw[cur.count - 1] === cur.lastLine) _rtShown = _rtRaw.slice(cur.count);
+            else if (cur.lastLine) {
+              let idx = _rtRaw.lastIndexOf(cur.lastLine);
+              _rtShown = idx >= 0 ? _rtRaw.slice(idx + 1) : _rtRaw;
+            } else _rtShown = _rtRaw;
+          } else {
+            _rtShown = _rtRaw;
+          }
+          renderRuntimeLog();
+        }
+      } catch (e) {}
+    }
+    function renderRuntimeLog() {
+      const box = $('rt-log-box');
+      if (!_rtShown.length) { box.textContent = t('log_empty'); return; }
+      box.textContent = _rtShown.join('\n');
+      box.scrollTop = box.scrollHeight;
+    }
+    async function clearRuntimeLogView() {
+      const d = $('rt-log-date').value || todayStr();
+      _rtClearCursor[d] = {count: _rtRaw.length, lastLine: _rtRaw.length ? _rtRaw[_rtRaw.length - 1] : ''};
+      _rtShown = [];
+      renderRuntimeLog();
+      api('/api/logs/runtime/clear', {date: d})['catch'](() => {});
+      toast(t('toast_cleared'));
+    }
+
+    async function loadVisitorLogs(force) {
+      if (!$('vis-log-date').value) $('vis-log-date').value = todayStr();
+      const d = $('vis-log-date').value || todayStr();
+      try {
+        const r = await api('/api/logs/visitors?date=' + encodeURIComponent(d) + '&lines=500');
+        if (r && r.ok) {
+          _visRawAllowed = r.allowed || [];
+          _visRawBlocked = r.blocked || [];
+          const cur = _visClearCursor[d];
+          if (cur) {
+            _visAllowed = applyListCursor(_visRawAllowed, cur.allowed);
+            _visBlocked = applyListCursor(_visRawBlocked, cur.blocked);
+          } else {
+            _visAllowed = _visRawAllowed;
+            _visBlocked = _visRawBlocked;
+          }
+          renderVisitorLog();
+        }
+      } catch (e) {}
+    }
+    function renderVisitorLog() {
+      $('vis-stats').textContent = t('vis_stats_fmt', {a: _visAllowed.length, b: _visBlocked.length});
+      const rows = _visSub === 'blocked' ? _visBlocked : _visAllowed;
+      const box = $('vis-box');
+      if (!rows.length) { box.innerHTML = `<div class="muted">${esc(t('vis_empty'))}</div>`; return; }
+      box.innerHTML = rows.map(e => {
+        const ipS = e.ip ? (e.port ? `${e.ip}:${e.port}` : e.ip) : '-';
+        const tgt = e.target ? ` -> ${e.target}` : '';
+        const req = e.method ? ` | ${e.method} ${e.host || ''}${e.path || ''}` : (e.reason ? ` | ${e.reason}` : '');
+        const cls = _visSub === 'blocked' ? 'vis-line-deny' : 'vis-line-allow';
+        return `<div><span class="vis-ts">[${esc(e.ts || '')}]</span> <span class="${cls}">${esc(ipS)} -> port ${esc(e.public_port || '-')}${esc(tgt)}${esc(req)}</span></div>`;
+      }).join('');
+      box.scrollTop = box.scrollHeight;
+    }
+    async function clearVisitorLogView() {
+      const d = $('vis-log-date').value || todayStr();
+      const la = _visRawAllowed, lb = _visRawBlocked;
+      _visClearCursor[d] = {
+        allowed: {count: la.length, lastKey: visKey(la[la.length-1]), lastTs: la.length ? (la[la.length-1].ts||'') : ''},
+        blocked: {count: lb.length, lastKey: visKey(lb[lb.length-1]), lastTs: lb.length ? (lb[lb.length-1].ts||'') : ''},
+      };
+      _visAllowed = [];
+      _visBlocked = [];
+      renderVisitorLog();
+      api('/api/logs/visitors/clear', {date: d})['catch'](() => {});
+      toast(t('toast_cleared'));
+    }
+
+    // ==================== 曲线图 + 双月日历（与 PortFleet 一致） ====================
+    function iso(d) { return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+    function iso2txt(s) { return s ? s.replace(/-/g, '/') : '-'; }
+    function addDays(s, n) { const d = new Date(s + 'T00:00:00'); d.setDate(d.getDate() + n); return iso(d); }
+    const ALL_CHARTS = ['uv', 'hits'];
+    const DP = { uv: null, hits: null };
+    function dpInit(p) { const td = iso(new Date()); DP[p] = {start:td, end:td, view:td.slice(0,7)+'-01', preset:'today', data:null, phase:0}; }
+    function dpText(p) { const d = DP[p]; return d ? iso2txt(d.start) + ' ~ ' + iso2txt(d.end) : '-'; }
+    function dpSyncPills(p) {
+      ['today','yesterday','7','30','90'].forEach(k => {
+        const el = $(p + '-pr-' + k); if (el) el.className = String(DP[p].preset) === k ? 'pill on' : 'pill';
+      });
+    }
+    function dpPreset(p, k) {
+      const d = DP[p], td = iso(new Date());
+      let s = td, e = td;
+      if (k === 'yesterday') { s = e = addDays(td, -1); }
+      else if (typeof k === 'number') { s = addDays(td, -(k - 1)); e = td; }
+      d.start = s; d.end = e; d.preset = String(k); d.phase = 0;
+      dpSyncPills(p); dpApply(p);
+    }
+    function dpToggle(p) {
+      const pop = $(p + '-pop');
+      const open = pop && pop.style.display !== 'none';
+      dpCloseAll();
+      if (pop && !open) { pop.style.display = 'block'; dpRender(p); }
+    }
+    function dpCloseAll() { ALL_CHARTS.forEach(p => { const el = $(p + '-pop'); if (el) el.style.display = 'none'; }); }
+    function dpNav(p, dir) {
+      const d = new Date(DP[p].view + 'T00:00:00');
+      d.setMonth(d.getMonth() + dir);
+      DP[p].view = iso(d); dpRender(p);
+    }
+    function dpPick(p, ds) {
+      const d = DP[p];
+      if (!d.phase) { d.start = ds; d.end = ds; d.phase = 1; }
+      else { if (ds < d.start) { d.end = d.start; d.start = ds; } else { d.end = ds; } d.phase = 0; }
+      d.preset = ''; dpSyncPills(p); dpRender(p);
+    }
+    function dpRenderMonth(p, ym) {
+      const y = ym.getFullYear(), m = ym.getMonth();
+      const first = new Date(y, m, 1), startWd = (first.getDay() + 6) % 7;
+      const daysInM = new Date(y, m + 1, 0).getDate();
+      const d = DP[p];
+      const wds = LANG === 'zh' ? ['一','二','三','四','五','六','日'] : ['Mo','Tu','We','Th','Fr','Sa','Su'];
+      let h = wds.map(w => `<div class="wd">${w}</div>`).join('');
+      for (let i = 0; i < startWd; i++) h += '<div></div>';
+      for (let day = 1; day <= daysInM; day++) {
+        const ds = y + '-' + String(m+1).padStart(2,'0') + '-' + String(day).padStart(2,'0');
+        let cls = 'dd';
+        if (ds === d.start || ds === d.end) cls += ' end';
+        else if (d.start && d.end && ds > d.start && ds < d.end) cls += ' inr';
+        h += `<div class="${cls}" onclick="dpPick('${p}','${ds}')">${day}</div>`;
+      }
+      return h;
+    }
+    function dpRender(p) {
+      const d = DP[p];
+      const m1 = new Date(d.view + 'T00:00:00');
+      const m2 = new Date(m1.getFullYear(), m1.getMonth() + 1, 1);
+      $(p + '-m1').textContent = m1.getFullYear() + ' / ' + String(m1.getMonth()+1).padStart(2,'0');
+      $(p + '-m2').textContent = m2.getFullYear() + ' / ' + String(m2.getMonth()+1).padStart(2,'0');
+      $(p + '-g1').innerHTML = dpRenderMonth(p, m1);
+      $(p + '-g2').innerHTML = dpRenderMonth(p, m2);
+      $(p + '-s1').textContent = iso2txt(d.start);
+      $(p + '-s2').textContent = iso2txt(d.end);
+    }
+    function dpApply(p) {
+      $(p + '-range').textContent = dpText(p);
+      dpCloseAll();
+      loadTraffic(p);
+    }
+    async function loadTraffic(p) {
+      const d = DP[p]; if (!d) return;
+      try {
+        const r = await api('/api/traffic?start=' + encodeURIComponent(d.start) + '&end=' + encodeURIComponent(d.end));
+        if (r && r.ok) d.data = r;
+        drawChart(p);
+      } catch (e) {}
+    }
+    function drawChart(p) {
+      const d = DP[p]; if (!d) return;
+      const el = $(p + '-chart'); if (!el) return;
+      const days = (d.data && d.data.days) || [];
+      const hourMode = !!(d.data && d.data.granularity === 'hour');
+      const vals = (d.data && (p === 'uv' ? d.data.uv : d.data.hits)) || [];
+      const W = 1040, H = 250, L = 56, R = 18, T = 22, B = 34;
+      const iw = W - L - R, ih = H - T - B, n = days.length, max = Math.max(1, ...vals);
+      let g = '';
+      for (let i = 0; i <= 4; i++) {
+        const v = Math.round(max * i / 4), y = T + ih - ih * i / 4;
+        g += `<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="#283548"/>`;
+        g += `<text x="${L-8}" y="${y+4}" text-anchor="end" font-size="11" fill="#94a3b8">${v}</text>`;
+      }
+      if (!n) {
+        g += `<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="#64748b">${esc(t('chart_no_data'))}</text>`;
+        el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}">${g}</svg>`; return;
+      }
+      const X = i => n === 1 ? L + iw / 2 : L + iw * i / (n - 1);
+      const Y = v => T + ih - ih * (v / max);
+      const col = p === 'uv' ? '#38bdf8' : '#4ade80';
+      g += `<polyline points="${vals.map((v,i) => X(i)+','+Y(v)).join(' ')}" fill="none" stroke="${col}" stroke-width="2.2"/>`;
+      const step = Math.max(1, Math.ceil(n / 16));
+      vals.forEach((v, i) => {
+        g += `<circle cx="${X(i)}" cy="${Y(v)}" r="3.2" fill="${col}"/>`;
+        if (n <= 31 && (!hourMode || i % 2 === 0 || i === n - 1)) {
+          g += `<text x="${X(i)}" y="${Y(v)-9}" text-anchor="middle" font-size="10" fill="#e2e8f0">${v}</text>`;
+        }
+        if (i % step === 0 || i === n - 1) {
+          const lb = hourMode ? days[i] : (days[i] || '').slice(5).replace('-', '/');
+          g += `<text x="${X(i)}" y="${T+ih+18}" text-anchor="middle" font-size="10.5" fill="#94a3b8">${lb}</text>`;
+        }
+      });
+      el.innerHTML = `<svg class="chart-svg" viewBox="0 0 ${W} ${H}">${g}</svg>`;
+    }
+
+    document.addEventListener('click', ev => {
+      if (!ev.target.closest('.chart-wrap')) dpCloseAll();
+    });
+
+    (async function init() {
+      await loadI18n();
+      ALL_CHARTS.forEach(p => { dpInit(p); dpSyncPills(p); $(p+'-range').textContent = dpText(p); });
+      if (!LOGGED) { renderGate(); return; }
+      applyLang();
+      $('rt-log-date').value = todayStr();
+      $('vis-log-date').value = todayStr();
+      await loadAll();
+      ALL_CHARTS.forEach(p => loadTraffic(p));
+      setInterval(() => {
+        loadAll();
+        const td = todayStr();
+        ALL_CHARTS.forEach(p => { if (DP[p] && DP[p].end >= td) loadTraffic(p); });
+      }, 8000);
+    })();
+  </script>
+</body>
+</html>

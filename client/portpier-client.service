@@ -1,0 +1,13 @@
+[Unit]
+Description=PortPier Mapping Client (Web Edition)
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/portpier/client
+ExecStart=/usr/bin/env python3 /opt/portpier/client/main.py --no-open --auto-connect
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

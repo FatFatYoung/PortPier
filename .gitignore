@@ -39,12 +39,24 @@ ENV/
 .DS_Store
 Thumbs.db
 
-# Logs
+# Logs & runtime data
 *.log
 error.log
+logs/
+server/logs/
+client/logs/
+*.db
+*.db-wal
+*.db-shm
+certs/
+admin_state.json
+auth_state.json
 
 # Config files with sensitive data
 client_auth.json
+client/client_auth.json
+client/client_config.json
+client/client_rules.json
 config.json
 allowed_clients.json
 

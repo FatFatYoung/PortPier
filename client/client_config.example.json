@@ -1,9 +1,16 @@
 {
-  "server_host": "your-server.com",
+  "version": "1.4.1.1",
+  "ui_lang": "zh",
+  "web_port": 9001,
+  "admin_mode": "local",
+  "session_hours": 12,
+  "server_host": "127.0.0.1",
   "server_port": 8024,
   "client_id": "my-client",
-  "token": "your-secret-token",
+  "token": "",
   "tls_enabled": false,
   "tls_ca_file": "",
-  "tls_insecure_skip_verify": false
+  "tls_insecure_skip_verify": false,
+  "max_packet_size": 1048576,
+  "auto_connect": false
 }

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="{{LANG}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>PortPier Relay Server — Sign In</title>
+  <style>
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+           background:#0b1220; color:#e2e8f0; font-family:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif; }
+    .card { width:100%; max-width:400px; background:#131c2e; border:1px solid #24304a; border-radius:14px;
+            padding:28px; box-shadow:0 18px 40px rgba(0,0,0,.35); }
+    .top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:20px; }
+    h1 { margin:0; font-size:20px; color:#f8fafc; }
+    .sub { margin:4px 0 0; font-size:13px; color:#94a3b8; }
+    .lang-btn { background:#1e293b; color:#38bdf8; border:1px solid #334155; border-radius:6px;
+                padding:5px 10px; cursor:pointer; font-size:12px; }
+    label { display:block; font-size:13px; color:#cbd5e1; margin:12px 0 5px; }
+    input { width:100%; padding:10px 12px; background:#0f172a; border:1px solid #334155; border-radius:8px;
+            color:#f8fafc; font-size:14px; outline:none; }
+    input:focus { border-color:#38bdf8; }
+    button.primary { width:100%; margin-top:18px; padding:10px 14px; background:#0284c7; color:#fff;
+                     border:none; border-radius:8px; font-size:14px; font-weight:600; cursor:pointer; }
+    button.primary:hover { background:#0369a1; }
+    .err { margin-top:12px; padding:9px 12px; border-radius:8px; background:#3f171c; border:1px solid #7f1d1d;
+           color:#fca5a5; font-size:13px; display:none; }
+  </style>
+</head>
+<body data-lang="{{LANG}}">
+  <div class="card">
+    <div class="top">
+      <div>
+        <h1 id="t-title">PortPier Relay Server Sign In</h1>
+        <p class="sub" id="t-sub">Cross-platform standalone TCP relay server</p>
+      </div>
+      <button class="lang-btn" id="lang-btn" onclick="toggleLang()">中文</button>
+    </div>
+
+    <form id="login-form" onsubmit="doLogin(event)">
+      <label id="t-user-lbl" for="u">Username</label>
+      <input id="u" name="username" value="admin" required autocomplete="username">
+      <label id="t-pass-lbl" for="p">Password</label>
+      <input id="p" name="password" type="password" required autocomplete="current-password">
+      <button class="primary" id="t-btn" type="submit">Sign In</button>
+    </form>
+
+    <form id="pw-form" style="display:none" onsubmit="doChangePw(event)">
+      <p id="t-first-title" style="margin:0 0 10px;font-size:14px;color:#fbbf24;font-weight:600">Change default password before continuing</p>
+      <label id="t-old-lbl" for="op">Current password</label>
+      <input id="op" type="password" required>
+      <label id="t-new-lbl" for="np">New password</label>
+      <input id="np" type="password" required minlength="4">
+      <label id="t-cf-lbl" for="np2">Confirm new password</label>
+      <input id="np2" type="password" required minlength="4">
+      <button class="primary" id="t-pw-btn" type="submit">Change Password &amp; Continue</button>
+    </form>
+
+    <div class="err" id="err-box"></div>
+  </div>
+
+  <script>
+    let LANG = document.body.dataset.lang || 'zh';
+    let UI = {};
+    let pendingOldPw = '';
+    async function loadI18n() {
+      const r = await fetch('/api/i18n');
+      const d = await r.json();
+      UI = d.ui || {};
+      applyLang();
+    }
+    function t(k) { return (UI[LANG] && UI[LANG][k]) || (UI.en && UI.en[k]) || k; }
+    function applyLang() {
+      document.documentElement.lang = LANG;
+      document.getElementById('lang-btn').textContent = t('lang_toggle');
+      document.getElementById('t-title').textContent = t('login_title');
+      document.getElementById('t-sub').textContent = t('login_subtitle');
+      document.getElementById('t-user-lbl').textContent = LANG === 'zh' ? '用户名' : 'Username';
+      document.getElementById('t-pass-lbl').textContent = LANG === 'zh' ? '密码' : 'Password';
+      document.getElementById('t-btn').textContent = t('login_btn');
+      document.getElementById('t-first-title').textContent = t('first_pw_title');
+      document.getElementById('t-old-lbl').textContent = t('old_password');
+      document.getElementById('t-new-lbl').textContent = t('new_password');
+      document.getElementById('t-cf-lbl').textContent = t('confirm_password');
+      document.getElementById('t-pw-btn').textContent = t('btn_save_pw');
+    }
+    async function toggleLang() {
+      LANG = LANG === 'zh' ? 'en' : 'zh';
+      await fetch('/api/lang', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({lang:LANG})});
+      applyLang();
+    }
+    function showErr(msg) {
+      const el = document.getElementById('err-box');
+      el.textContent = msg; el.style.display = msg ? 'block' : 'none';
+    }
+    async function doLogin(ev) {
+      ev.preventDefault(); showErr('');
+      const pw = document.getElementById('p').value;
+      const res = await fetch('/api/login', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({username:document.getElementById('u').value, password:pw})
+      });
+      const d = await res.json();
+      if (!d.ok) { showErr(d.error || 'Error'); return; }
+      if (d.must_change) {
+        pendingOldPw = pw;
+        document.getElementById('op').value = pw;
+        document.getElementById('login-form').style.display = 'none';
+        document.getElementById('pw-form').style.display = 'block';
+        return;
+      }
+      location.reload();
+    }
+    async function doChangePw(ev) {
+      ev.preventDefault(); showErr('');
+      const old_password = document.getElementById('op').value || pendingOldPw;
+      const new_password = document.getElementById('np').value;
+      const new_password2 = document.getElementById('np2').value;
+      const res = await fetch('/api/password', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({old_password, new_password, new_password2})
+      });
+      const d = await res.json();
+      if (!d.ok) { showErr(d.error || 'Error'); return; }
+      // Re-login with new password
+      const res2 = await fetch('/api/login', {
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({username:document.getElementById('u').value, password:new_password})
+      });
+      const d2 = await res2.json();
+      if (!d2.ok) { showErr(d2.error || 'Error'); return; }
+      location.reload();
+    }
+    loadI18n();
+  </script>
+</body>
+</html>
