@@ -6,7 +6,7 @@ A lightweight, self-hosted TCP port mapping and NAT traversal suite built in Pyt
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)]()
 
-## 💡 Why PortPier 2.0.0.0 (Core Advantages)
+## 💡 Why PortPier (Core Advantages)
 
 1. **Zero-YAML Dual Web Consoles** — Manage both the Relay Server and Mapping Client entirely in the browser (`http://127.0.0.1:28763/` and `http://127.0.0.1:28764/`). Add clients, issue/reset tokens, configure port mappings, enable auto self-signed TLS, and monitor active connections without hand-editing config files. Full English / Chinese switching with forced password change on first login.
 2. **Spoof-Proof Real Visitor IP Injection** — Most TCP relay tools hide real client IPs behind `127.0.0.1` or the relay host. PortPier supports **per-rule Visitor IP Injection**: inject real visitor IPs via spoof-proof HTTP headers (`X-Real-Ip`, `X-Forwarded-For`, `CF-Connecting-IP`, `True-Client-IP`) or native **PROXY Protocol v2** for raw TCP / HTTPS / Nginx / HAProxy / database services, automatically trusting loopback proxies while rejecting forged headers from direct external connections.
@@ -15,7 +15,7 @@ A lightweight, self-hosted TCP port mapping and NAT traversal suite built in Pyt
 5. **True Cross-Platform Standalone Delivery & Clean Windows Ops** — Prebuilt **Windows x64** installers (`portpier_server_setup.exe` / `portpier_client_setup.exe`) and standalone EXEs require **no Python runtime**, include system tray icons, logon auto-start, single canonical Desktop & Start Menu shortcuts, user-habit language auto-loading, and clean one-click uninstall (removing all shortcuts and the install folder automatically). **Linux** (`systemd`) and **macOS** (`launchd`) ship as ready-to-run standalone packages.
 6. **Lightweight, Zero External DB, Security-Hardened** — Runs on `flask` + `waitress` (+ `cryptography` on Server) using local JSON and built-in SQLite WAL (no MySQL or Redis required), with PBKDF2 password/token hashing, CIDR/range/wildcard allowlists & blocklists, optional TLS, per-packet size bounds, and automatic cleanup of half-open zombie sessions.
 
-## 📌 Version & Default Endpoints at a Glance (`v2.0.0.0`)
+## 📌 Overview & Default Endpoints
 
 | Component | Default Web Console | Relay / Control Port | Windows Install Dir | Config Files | Default Login |
 |---|---|---|---|---|---|
