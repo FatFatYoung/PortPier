@@ -477,7 +477,7 @@
     function renderGate() {
       if (LOGGED) {
         $('login-root').style.display = 'none';
-        $('app-root').style.display = '';
+        $('app-root').style.display = 'block';
       } else {
         location.reload();
       }
@@ -890,7 +890,8 @@
     (async function init() {
       await loadI18n();
       ALL_CHARTS.forEach(p => { dpInit(p); dpSyncPills(p); $(p+'-range').textContent = dpText(p); });
-      if (!LOGGED) { renderGate(); return; }
+      renderGate();
+      if (!LOGGED) return;
       applyLang();
       $('rt-log-date').value = todayStr();
       $('vis-log-date').value = todayStr();
