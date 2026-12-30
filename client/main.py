@@ -138,32 +138,47 @@ def _open_console_when_ready(host: str, port: int, log_fn=None, timeout: float =
 def _product_procs(app_dir: str) -> list:
     if sys.platform != 'win32':
         return []
+    out = []
     try:
-        ps = (
-            "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and "
-            "$_.ExecutablePath.StartsWith('%s\\') -and $_.ProcessId -ne %d } | "
-            "Select-Object -ExpandProperty ProcessId"
-        ) % (app_dir.replace("'", "''"), os.getpid())
-        r = _quiet_run(['powershell', '-NoProfile', '-Command', ps])
-        return [int(x) for x in (r.stdout or b'').decode('gbk', 'replace').split() if x.strip().isdigit()]
+        dst_norm = os.path.abspath(app_dir).lower().rstrip('\\')
+        cur_pid = os.getpid()
+        r = _quiet_run(['tasklist', '/fo', 'csv', '/nh'])
+        for line in (r.stdout or b'').decode('gbk', 'replace').splitlines():
+            parts = [p.strip().strip('"') for p in line.split('","')]
+            if len(parts) < 2 or parts[0].strip('"').lower() != 'portpier_client.exe':
+                continue
+            try:
+                pid = int(parts[1].strip('"'))
+            except ValueError:
+                continue
+            if pid == cur_pid:
+                continue
+            r2 = _quiet_run(['wmic', 'process', 'where', 'ProcessId=%d' % pid, 'get', 'ExecutablePath', '/value'])
+            val = ''
+            for ln in (r2.stdout or b'').decode('gbk', 'replace').splitlines():
+                if ln.lower().startswith('executablepath='):
+                    val = ln.split('=', 1)[1].strip().strip('"').lower()
+            if val and (val == dst_norm or val.startswith(dst_norm + '\\')):
+                out.append(pid)
     except Exception:
-        return []
+        pass
+    return out
 
 
 def _stop_service(app_dir: str, quiet_mode: bool = False) -> int:
     stop_file = os.path.join(app_dir, 'portpier_client.stop')
     pid_file = os.path.join(app_dir, 'portpier_client.pid')
-    if not _product_procs(app_dir) and not _singleton_exists():
-        return 0
     try:
         with open(stop_file, 'w', encoding='utf-8') as f:
             f.write('stop')
     except OSError:
         pass
-    for _ in range(10):
-        time.sleep(0.5)
-        if not _product_procs(app_dir) and not _singleton_exists():
-            break
+    procs = _product_procs(app_dir)
+    if procs or _singleton_exists():
+        for _ in range(6):
+            time.sleep(0.35)
+            if not _singleton_exists():
+                break
     for p in _product_procs(app_dir):
         try:
             _quiet_run(['taskkill', '/PID', str(p), '/T', '/F'])
@@ -181,14 +196,15 @@ def _stop_service(app_dir: str, quiet_mode: bool = False) -> int:
 def _setup_shortcuts(app_dir: str, exe_path: str):
     if sys.platform != 'win32':
         return
-    sc.create_shortcuts(['PortPier Client.lnk', 'PortPierClient.lnk'], exe_path, app_dir)
+    sc.remove_shortcuts(['PortPier Client.lnk', 'PortPierClient.lnk'], target_exe=exe_path, install_dir=app_dir, product_prefix='portpier client')
+    sc.create_shortcuts('PortPier Client.lnk', exe_path, app_dir)
 
 
 def _remove_shortcuts(app_dir: str = ''):
     if sys.platform != 'win32':
         return
     exe_path = os.path.join(app_dir, 'portpier_client.exe') if app_dir else ''
-    sc.remove_shortcuts(['PortPier Client.lnk', 'PortPierClient.lnk'], target_exe=exe_path, product_prefix='portpier client')
+    sc.remove_shortcuts(['PortPier Client.lnk', 'PortPierClient.lnk'], target_exe=exe_path, install_dir=app_dir, product_prefix='portpier client')
 
 
 def _do_install(app_dir: str, lang: str = 'zh') -> int:

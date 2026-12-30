@@ -196,7 +196,7 @@ def build_target(kind: str, main_name: str, setup_name: str, install_py: str,
         shutil.copy2(os.path.join(ROOT, 'THIRD_PARTY_NOTICES.md'), os.path.join(payload_stage, 'THIRD_PARTY_NOTICES.md'))
 
         _run_pyinstaller([
-            '--onefile', '--windowed',
+            '--onefile', '--windowed', '--uac-admin',
             '--name', 'uninstall',
             '--distpath', payload_stage,
             '--workpath', os.path.join(work_dir, 'work_uninst'),
