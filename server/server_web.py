@@ -9,6 +9,7 @@ import json
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import sys
 import threading
@@ -332,6 +333,7 @@ class ServerWebApp:
         @self.app.route('/')
         def index():
             cfg = self.load_config()
+            lang = cfg.get('ui_lang', 'zh')
             if not self._admin_reach_ok(cfg):
                 return render_template('denied.html'), 403
             token = request.cookies.get('pp_srv_token', '')
@@ -347,13 +349,24 @@ class ServerWebApp:
                 if row:
                     logged_in = True
                     must_change = bool(row['must_change_password'])
+            if not logged_in:
+                return render_template('login.html', VERSION=VERSION, LANG=lang)
             return render_template(
                 'admin.html',
                 VERSION=VERSION,
-                LANG=cfg.get('ui_lang', 'zh'),
-                LOGGED_IN='1' if logged_in else '0',
+                LANG=lang,
+                LOGGED_IN='1',
                 MUST_CHANGE='1' if must_change else '0',
             )
+
+        @self.app.route('/pages/login.html')
+        def pages_login():
+            cfg = self.load_config()
+            return render_template('login.html', VERSION=VERSION, LANG=cfg.get('ui_lang', 'zh'))
+
+        @self.app.route('/favicon.ico')
+        def favicon():
+            return '', 204
 
         @self.app.route('/api/i18n', methods=['GET'])
         def api_i18n():
@@ -787,15 +800,42 @@ class ServerWebApp:
             except Exception:
                 pass
 
-    def run(self, host: str = None, port: int = None, auto_start: bool = True):
+    def _bind_waitress(self, bind_host: str, preferred_port: int):
+        """Actually bind and listen on preferred port (default 28764); if occupied (e.g. server & client
+        on the same machine), automatically bind the next available port and hand the bound socket to Waitress."""
+        from waitress import create_server
+        candidates = [preferred_port] + [p for p in range(preferred_port + 1, preferred_port + 50)]
+        last_err = None
+        for p in candidates:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                # Do NOT set SO_REUSEADDR on Windows HTTP listener so port collisions fail immediately
+                sock.bind((bind_host, p))
+                sock.listen(128)
+                actual_port = sock.getsockname()[1]
+                srv = create_server(self.app, sockets=[sock], threads=8)
+                return srv, actual_port
+            except OSError as e:
+                last_err = e
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+        raise last_err
+
+    def run(self, host: str = None, port: int = None, auto_start: bool = True, on_ready=None):
         cfg = self.load_config()
         bind_host = host or ('127.0.0.1' if cfg.get('admin_mode', 'local') == 'local' else '0.0.0.0')
         bind_port = int(port or cfg.get('web_port', 28764))
+        self._waitress_server, actual_port = self._bind_waitress(bind_host, bind_port)
         if auto_start and cfg.get('auto_start_server', True):
             self.engine.start(control_port=int(cfg.get('control_port', 8024)))
-        from waitress import create_server
         print('[PortPier Server v%s] Web console listening on http://%s:%d (OS: %s)' % (
-            VERSION, bind_host, bind_port, cmn.detect_os_family(),
+            VERSION, bind_host, actual_port, cmn.detect_os_family(),
         ))
-        self._waitress_server = create_server(self.app, host=bind_host, port=bind_port, threads=8)
+        if on_ready is not None:
+            try:
+                on_ready(actual_port)
+            except Exception:
+                pass
         self._waitress_server.run()

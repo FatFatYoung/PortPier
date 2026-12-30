@@ -307,7 +307,7 @@ def main():
         VERSION, bind_host, bind_port, cmn.detect_os_family(), is_autostart,
     ))
 
-    tray = None
+    tray_holder = {'tray': None}
     exit_triggered = threading.Event()
 
     def _on_tray_exit():
@@ -318,14 +318,30 @@ def main():
             pass
         exit_triggered.set()
 
-    if want_open:
-        threading.Thread(
-            target=_open_console_when_ready,
-            args=(bind_host, bind_port, _log, 15.0),
-            daemon=True,
-        ).start()
+    def _on_web_ready(actual_port: int):
+        _log('web console ready on http://127.0.0.1:%d/ (preferred=%d)' % (actual_port, bind_port))
+        try:
+            with open(os.path.join(data_dir, 'portpier_server.port'), 'w', encoding='utf-8') as f:
+                f.write(str(actual_port))
+        except OSError:
+            pass
+        if is_win:
+            actual_url = 'http://127.0.0.1:%d/' % actual_port
+            tray = TrayIcon(
+                tooltip='PortPier Server v%s (%d)' % (VERSION, actual_port),
+                console_url=actual_url,
+                lang_fn=lambda: app_mgr.load_config().get('ui_lang', 'zh'),
+                on_exit=_on_tray_exit,
+            )
+            tray.start(timeout=1.5)
+            tray_holder['tray'] = tray
+            if want_open:
+                threading.Thread(
+                    target=_open_console_when_ready,
+                    args=('127.0.0.1', actual_port, _log, 10.0),
+                    daemon=True,
+                ).start()
 
-    # Watch stop_file for clean external --stop signal
     if is_win:
         def _watch_stop():
             while not exit_triggered.is_set():
@@ -340,17 +356,8 @@ def main():
                 time.sleep(0.5)
         threading.Thread(target=_watch_stop, daemon=True).start()
 
-        probe_url = 'http://127.0.0.1:%d/' % bind_port
-        tray = TrayIcon(
-            tooltip='PortPier Server v%s (%d)' % (VERSION, bind_port),
-            console_url=probe_url,
-            lang_fn=lambda: app_mgr.load_config().get('ui_lang', 'zh'),
-            on_exit=_on_tray_exit,
-        )
-        tray.start(timeout=2.0)
-
     try:
-        app_mgr.run(host=bind_host, port=bind_port, auto_start=not args.no_auto_start)
+        app_mgr.run(host=bind_host, port=bind_port, auto_start=not args.no_auto_start, on_ready=_on_web_ready)
     except KeyboardInterrupt:
         _log('KeyboardInterrupt, stopping server...')
     except OSError as e:
@@ -367,8 +374,8 @@ def main():
             )
         sys.exit(1)
     finally:
-        if tray is not None:
-            tray.stop()
+        if tray_holder['tray'] is not None:
+            tray_holder['tray'].stop()
         try:
             app_mgr.engine.stop()
         except Exception:

@@ -340,10 +340,7 @@
     }
     function renderGate() {
       if (LOGGED) { $('login-root').style.display = 'none'; $('app-root').style.display = ''; }
-      else {
-        $('app-root').style.display = 'none'; $('login-root').style.display = '';
-        fetch('/pages/login.html').then(r => r.text()).then(html => { document.open(); document.write(html); document.close(); });
-      }
+      else { location.reload(); }
     }
     async function doLogout() { await api('/api/logout', {}); location.reload(); }
 

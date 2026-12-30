@@ -479,11 +479,7 @@
         $('login-root').style.display = 'none';
         $('app-root').style.display = '';
       } else {
-        $('app-root').style.display = 'none';
-        $('login-root').style.display = '';
-        fetch('/pages/login.html').then(r => r.text()).then(html => {
-          document.open(); document.write(html); document.close();
-        });
+        location.reload();
       }
     }
     async function doLogout() {

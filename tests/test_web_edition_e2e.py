@@ -119,12 +119,18 @@ def test_e2e_relay_and_web_consoles():
         sc = srv_app.app.test_client()
         cc = cli_app.app.test_client()
 
-        # Auth guards
+        # Auth guards & direct login rendering (zero 404 on / or /pages/login.html!)
         assert sc.get('/api/state').status_code == 401
         assert cc.get('/api/state').status_code == 401
-        assert sc.get('/').status_code == 200 and b'PortPier' in sc.get('/').data
-        assert cc.get('/').status_code == 200 and b'PortPier' in cc.get('/').data
-        print('PASS Unauth guards & standalone HTML login pages render')
+        r_sh = sc.get('/')
+        assert r_sh.status_code == 200 and b'login-form' in r_sh.data and b'The requested URL was not found' not in r_sh.data
+        r_ch = cc.get('/')
+        assert r_ch.status_code == 200 and b'login-form' in r_ch.data and b'The requested URL was not found' not in r_ch.data
+        assert sc.get('/pages/login.html').status_code == 200 and b'login-form' in sc.get('/pages/login.html').data
+        assert cc.get('/pages/login.html').status_code == 200 and b'login-form' in cc.get('/pages/login.html').data
+        assert sc.get('/favicon.ico').status_code == 204
+        assert cc.get('/favicon.ico').status_code == 204
+        print('PASS Unauth guards, direct login.html rendering on /, /pages/login.html 200 OK, & /favicon.ico 204')
 
         # First login + forced password change on both server & client
         r1 = sc.post('/api/login', json={'username': 'admin', 'password': 'admin'}).get_json()
