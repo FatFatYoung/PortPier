@@ -82,6 +82,12 @@ cd client
 python gui_client.py
 ```
 
+## 🌐 v2.0.0.0 Cross-platform Web Edition (Default Ports)
+
+- **Relay Server**: `portpier_server_setup.exe` (Windows) / `server/main.py` (Linux & macOS) — default Web console **`http://127.0.0.1:28763/`**, relay control port **`8024`**
+- **Mapping Client**: `portpier_client_setup.exe` (Windows) / `client/main.py` (Linux & macOS) — default Web console **`http://127.0.0.1:28764/`**
+- Both Server and Client run independently, embed their own standalone `pages/*.html` files, support automatic OS/firewall adaptation across Windows / Linux / macOS, and provide isolated daily runtime & visitor logs with history-safe UI clear cursors.
+
 ## 🖥️ Server Deployment
 
 ### 1. Start the Server

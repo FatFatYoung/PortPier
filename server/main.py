@@ -33,7 +33,7 @@ from tray import TrayIcon
 
 TASK_NAME = 'PortPierServer'
 MUTEX_NAME = 'Global\\PortPierServer_Service_Mutex'
-DEFAULT_PORT = 28764
+DEFAULT_PORT = 28763
 CREATE_NO_WINDOW = 0x08000000
 
 
@@ -231,7 +231,7 @@ def main():
 
     parser = argparse.ArgumentParser(description='PortPier Relay Server (Cross-platform Web Edition)')
     parser.add_argument('--host', default='', help='Bind web console host')
-    parser.add_argument('--port', type=int, default=0, help='Bind web console port (default: 28764)')
+    parser.add_argument('--port', type=int, default=0, help='Bind web console port (default: 28763)')
     parser.add_argument('--no-open', action='store_true', help='Do not open browser on launch')
     parser.add_argument('--data-dir', default='', help='Directory for config, DB, and logs')
     parser.add_argument('--no-auto-start', action='store_true', help='Start web console without auto-starting relay server')

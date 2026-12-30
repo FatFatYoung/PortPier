@@ -3,8 +3,8 @@
 Build standalone cross-platform release packages for PortPier Server and Client:
 - Windows x64: formal installers (portpier_server_setup.exe & portpier_client_setup.exe)
                plus standalone main EXEs (portpier_server.exe & portpier_client.exe) with system tray & pages bundled
-- Linux x64:   independent portpier-server-linux-x64.tar.gz & portpier-client-linux-x64.tar.gz (port 28764, install.sh + systemd)
-- macOS:       independent portpier-server-macos.tar.gz & portpier-client-macos.tar.gz (port 28764, install.sh + launchd)
+- Linux x64:   independent portpier-server-linux-x64.tar.gz (28763) & portpier-client-linux-x64.tar.gz (28764) (install.sh + systemd)
+- macOS:       independent portpier-server-macos.tar.gz (28763) & portpier-client-macos.tar.gz (28764) (install.sh + launchd)
 Every single output package passes a full-chain byte-level sanitization scan.
 """
 import hashlib
@@ -58,6 +58,7 @@ def _copy_clean_dir(src_dir: str, dst_dir: str):
 def _make_install_sh(target: str, os_kind: str) -> str:
     if os_kind == 'linux':
         svc = 'portpier-server.service' if target == 'server' else 'portpier-client.service'
+        port_hint = '28763' if target == 'server' else '28764'
         return f"""#!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -69,9 +70,10 @@ SERVICE_DST="/etc/systemd/system/{svc}"
 sed "s|/opt/portpier/{target}|$DIR|g" "$SERVICE_SRC" | sudo tee "$SERVICE_DST" >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable --now "{svc}"
-echo "[PortPier {target.capitalize()}] Installed and started via systemd ({svc}, default console port 28764)."
+echo "[PortPier {target.capitalize()}] Installed and started via systemd ({svc}, default console port {port_hint})."
 """
     svc_label = 'com.portpier.server' if target == 'server' else 'com.portpier.client'
+    port_hint = '28763' if target == 'server' else '28764'
     args_extra = '' if target == 'server' else ' --auto-connect'
     return f"""#!/usr/bin/env bash
 set -euo pipefail
@@ -101,7 +103,7 @@ cat > "$PLIST" <<EOF
 EOF
 launchctl unload "$PLIST" >/dev/null 2>&1 || true
 launchctl load "$PLIST"
-echo "[PortPier {target.capitalize()}] Installed and loaded via launchd ($PLIST, default console port 28764)."
+echo "[PortPier {target.capitalize()}] Installed and loaded via launchd ($PLIST, default console port {port_hint})."
 """
 
 

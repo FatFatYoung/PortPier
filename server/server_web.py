@@ -26,7 +26,7 @@ VERSION = '2.0.0.0'
 DEFAULT_CONFIG = {
     'version': VERSION,
     'ui_lang': 'zh',
-    'web_port': 28764,
+    'web_port': 28763,
     'admin_mode': 'local',  # local / lan / internet
     'session_hours': 12,
     'control_port': 8024,
@@ -801,7 +801,7 @@ class ServerWebApp:
                 pass
 
     def _bind_waitress(self, bind_host: str, preferred_port: int):
-        """Actually bind and listen on preferred port (default 28764); if occupied (e.g. server & client
+        """Actually bind and listen on preferred port (default 28763); if occupied (e.g. server & client
         on the same machine), automatically bind the next available port and hand the bound socket to Waitress."""
         from waitress import create_server
         candidates = [preferred_port] + [p for p in range(preferred_port + 1, preferred_port + 50)]
@@ -826,7 +826,7 @@ class ServerWebApp:
     def run(self, host: str = None, port: int = None, auto_start: bool = True, on_ready=None):
         cfg = self.load_config()
         bind_host = host or ('127.0.0.1' if cfg.get('admin_mode', 'local') == 'local' else '0.0.0.0')
-        bind_port = int(port or cfg.get('web_port', 28764))
+        bind_port = int(port or cfg.get('web_port', 28763))
         self._waitress_server, actual_port = self._bind_waitress(bind_host, bind_port)
         if auto_start and cfg.get('auto_start_server', True):
             self.engine.start(control_port=int(cfg.get('control_port', 8024)))

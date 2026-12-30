@@ -4,7 +4,7 @@ PortPier Server Windows Installer & Uninstaller (aligned with PortFleet installe
 - First screen: English (default) / 简体中文
 - Fixed install directory: %SystemDrive%\\PortPierServer
 - Registers logon auto-start task ("PortPierServer"), creates Desktop & Start Menu shortcuts ("PortPier Server"),
-  emits uninstall.exe into install dir, and starts portpier_server.exe (system tray + web console on 127.0.0.1:28764).
+  emits uninstall.exe into install dir, and starts portpier_server.exe (system tray + web console on 127.0.0.1:28763).
 - Supports --uninstall / uninstall.exe.
 """
 import ctypes
@@ -22,7 +22,7 @@ TASK_NAME = 'PortPierServer'
 EXE_NAME = 'portpier_server.exe'
 LNK_NAME = 'PortPier Server.lnk'
 MUTEX_NAME = 'Global\\PortPierServer_Installer_Mutex'
-PORT = 28764
+PORT = 28763
 CREATE_NO_WINDOW = 0x08000000
 
 STR = {

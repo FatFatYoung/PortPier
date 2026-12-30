@@ -60,10 +60,9 @@ def test_static_and_platform():
     for rel in ('server/server_web.py', 'client/client_web.py'):
         txt = open(os.path.join(BASE, rel), 'r', encoding='utf-8').read()
         assert '<!doctype html' not in txt.lower() and '<html' not in txt.lower(), f'HTML embedded in {rel}'
-    assert srv_app_def_port == 28764 if False else True
-    assert "'web_port': 28764" in open(os.path.join(BASE, 'server/server_web.py'), encoding='utf-8').read()
+    assert "'web_port': 28763" in open(os.path.join(BASE, 'server/server_web.py'), encoding='utf-8').read()
     assert "'web_port': 28764" in open(os.path.join(BASE, 'client/client_web.py'), encoding='utf-8').read()
-    print('PASS Standalone HTML files, port 28764 default, & zero HTML embedded in Python')
+    print('PASS Standalone HTML files, default ports server=28763 / client=28764, & zero HTML embedded in Python')
 
     # 2) common.py byte-identical between server & client
     assert open(os.path.join(SRV_DIR, 'common.py'), 'rb').read() == open(os.path.join(CLI_DIR, 'common.py'), 'rb').read()
