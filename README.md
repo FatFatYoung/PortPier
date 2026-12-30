@@ -1,546 +1,268 @@
-# PortPier - TCP Port Mapping Tool
+# PortPier - Cross-Platform TCP Port Mapping & Relay Tool
 
-A lightweight Python-based TCP port mapping / NAT traversal tool that exposes local services to the public internet.
+A lightweight, self-hosted TCP port mapping and NAT traversal suite built in Python, consisting of a standalone **Relay Server** and **Mapping Client**, each with an independent built-in Web management console, system tray support on Windows, and cross-platform adaptation across **Windows, Linux, and macOS**.
 
 [![Python](https://img.shields.io/badge/Python-3.10+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows-lightgrey.svg)]()
-[![GitHub Stars](https://img.shields.io/github/stars/FatFatYoung/PortPier.svg)](https://github.com/FatFatYoung/PortPier/stargazers)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)]()
 
 ## ✨ Features
 
-### Server
-- 🖥️ Visual management UI (tkinter GUI)
-- 👥 Multiple concurrent client connections
-- 🔐 Client authentication (username/password)
-- 📊 Real-time connection logs
-- 🔥 Firewall log viewer
-- 🛡️ IP allowlist / blocklist access control
-- ⚙️ Flexible port mapping rule configuration
-- 🌐 **English/Chinese bilingual support** (one-click switch)
+### Relay Server (`server/`)
+- 🌐 **Standalone Web Management Console** — Built-in Flask + Waitress server with independent HTML pages under `server/pages/` (`login.html`, `admin.html`, `denied.html`), default Web console `http://127.0.0.1:28763/`, default relay control port `8024`, and forced password change on first login (`admin` / `admin`)
+- 👥 **Multi-Client Relay Management** — Manage online and configured clients, per-client tokens (PBKDF2 hashed), allowed port ranges, and live active mapped ports
+- 🛡️ **Access Control & TLS** — Client and visitor IP allowlist/blocklist (CIDR, IP ranges, wildcards), automatic self-signed or manual TLS for control channel and tunnel data, and per-packet size cap
+- 🔥 **Cross-Platform System Firewall Log Viewer** — Automatically adapts to Windows Defender Firewall (`ALLOW` / `DROP`), Linux (`ufw` / `firewalld` / `nftables` / `iptables` / `journalctl`), and macOS (`pf`) with a structured two-card layout (allowed / blocked counts, view-only clear, zero overflow across zoom levels)
+- 📊 **Separated Daily Logs & Traffic Curves** — Isolated daily runtime logs and JSONL visitor logs (allowed / blocked), history-safe UI clear cursors that never delete archived log files on disk, plus built-in **Online Visitors** and **Traffic** hourly/daily charts
+- 💾 **Safe Settings Editing** — Periodic background polling updates live status and logs without overwriting unsaved form edits
 
-### Client
-- 🖥️ Visual configuration UI
-- 🔄 Automatic reconnection
-- 📝 Real-time connection logs
-- 🔐 Password protection
-- 💾 Persistent configuration
-- 🌐 **English/Chinese bilingual support** (one-click switch)
+### Mapping Client (`client/`)
+- 🌐 **Standalone Web Management Console** — Built-in Flask + Waitress server with independent HTML pages under `client/pages/` (`login.html`, `client.html`, `denied.html`), default Web console `http://127.0.0.1:28764/`, and forced password change on first login (`admin` / `admin`)
+- 🔌 **Auto-Reconnecting TCP Mapping** — Configurable relay server host/port/client ID/token/TLS, automatic reconnection with `conn_id` task isolation, and persistent configuration & mapping rules
+- 🏷️ **Visitor IP Injection per Rule** — Supports `none` (passthrough), `http` (spoof-proof `X-Real-Ip` / `X-Forwarded-For` / `CF-Connecting-IP` / `True-Client-IP` injection for HTTP), and `proxy_v2` (PROXY Protocol v2)
+- 📊 **Separated Daily Logs & Curves** — Isolated runtime logs and visitor logs, history-safe view clear, **Online Visitors** curve (counting only rules with visitor IP injection enabled), and **Traffic** curve (all mapped rules)
+- 💾 **Safe Connection Config Editing** — Background polling never overwrites unsaved edits in the connection settings form
+
+### Cross-Platform Packaging & Installer (`installer/` & `build/`)
+- 🪟 **Windows x64 Formal Installers** (`portpier_server_setup.exe` / `portpier_client_setup.exe`) — Installs to `%SystemDrive%\PortPierServer` / `%SystemDrive%\PortPierClient`, registers logon auto-start, adds system tray icon, creates **1 canonical Desktop shortcut + 1 Start Menu shortcut**, and emits `uninstall.exe`
+- 🧹 **Clean Uninstall with User-Habit Language** — Both installer and uninstaller automatically load the user's preferred language (`config.json` / `client_config.json` `ui_lang` → `installer_lang.txt` → Windows `GetUserDefaultUILanguage()`) with a live `English / Chinese` toggle button in the uninstaller; uninstall displays an explicit topmost completion dialog, removes all Desktop & Start Menu shortcuts (including renamed or read-only copies) with zero leftover, and cleans up the install directory automatically
+- 🐧 **Linux & macOS Standalone Packages** — Ready-to-run `.tar.gz` bundles with `systemd` (`portpier-server.service` / `portpier-client.service`) and `launchd` support
 
 ## 📁 Project Structure
 
-```
+```text
 PortPier/
-├── README.md                        # Project overview (changelog / architecture / FAQ)
-├── LICENSE                          # MIT License
-├── THIRD_PARTY_NOTICES.md           # Third-party open-source component notices
+├── README.md                            # Project overview, architecture & changelog
+├── LICENSE                              # MIT License
+├── THIRD_PARTY_NOTICES.md               # Third-party open-source component notices
 ├── .gitignore
-├── server/                          # Server (GUI edition)
-│   ├── gui_server.py                # GUI management UI (recommended)
-│   ├── common.py                    # Shared protocol module (codec / packet cap / logging)
-│   ├── i18n.py                      # Internationalization module
-│   ├── build.bat                    # Packaging script
-│   ├── config.example.json          # Sample config (TLS / trusted_proxies / max_packet_size)
-│   └── legacy/                      # Legacy web console (reference only)
-│       ├── server.py
-│       └── common.py
-└── client/                          # Client (GUI edition)
-    ├── gui_client.py                # GUI client (recommended)
-    ├── common.py                    # Shared protocol module (same as server)
-    ├── i18n.py                      # Internationalization module
-    ├── build.bat                    # Packaging script
-    ├── client_config.example.json   # Sample connection config
-    ├── client_rules.example.json    # Sample mapping rules
-    └── legacy/                      # Legacy command-line client (reference only)
-        ├── client.py
-        └── common.py
+├── build/                               # Cross-platform release packaging & sanitization gates
+│   ├── build_win.py                     # Windows x64 EXE + formal installer + uninstaller build
+│   ├── build_linux.sh                   # Linux standalone .tar.gz build
+│   ├── build_macos.sh                   # macOS standalone .tar.gz build
+│   └── build_release_packages.py        # Unified Windows / Linux / macOS release builder
+├── installer/                           # Windows installer, uninstaller & shortcut manager
+│   ├── shortcuts.py                     # Native Win32 shortcut creation, registry/MS-SHLLINK removal & lang detection
+│   ├── install_server.py                # PortPier Server Windows installer & uninstaller
+│   └── install_client.py                # PortPier Client Windows installer & uninstaller
+├── server/                              # Relay Server (Cross-platform Web Edition + legacy GUI)
+│   ├── main.py                          # Cross-platform entry point (tray / headless / CLI)
+│   ├── server_web.py                    # Built-in Flask + Waitress web console & APIs
+│   ├── server_engine.py                 # Async TCP relay engine, ACL, visitor logs & traffic aggregation
+│   ├── server_i18n.py                   # Server English / Chinese UI dictionary
+│   ├── common.py                        # Shared protocol, TLS, ACL, firewall & log helpers
+│   ├── certgen.py                       # Auto self-signed TLS certificate generator
+│   ├── tray.py                          # Windows system tray integration
+│   ├── pages/                           # Standalone HTML pages (login.html / admin.html / denied.html)
+│   ├── config.example.json              # Sample server config (default web_port 28763, control_port 8024)
+│   ├── requirements.txt                 # Server Python dependencies
+│   ├── portpier-server.service          # Linux systemd unit template
+│   ├── gui_server.py                    # Legacy tkinter desktop GUI (retained for reference)
+│   └── legacy/                          # Legacy server implementation (reference only)
+├── client/                              # Mapping Client (Cross-platform Web Edition + legacy GUI)
+│   ├── main.py                          # Cross-platform entry point (tray / headless / CLI)
+│   ├── client_web.py                    # Built-in Flask + Waitress web console & APIs
+│   ├── client_engine.py                 # Async TCP mapping engine, auto-reconnect, visitor logs & curves
+│   ├── client_i18n.py                   # Client English / Chinese UI dictionary
+│   ├── common.py                        # Shared protocol, injection codec & firewall helpers (identical to server)
+│   ├── tray.py                          # Windows system tray integration
+│   ├── pages/                           # Standalone HTML pages (login.html / client.html / denied.html)
+│   ├── client_config.example.json       # Sample client config (default web_port 28764, server_port 8024)
+│   ├── client_rules.example.json        # Sample mapping rules
+│   ├── requirements.txt                 # Client Python dependencies
+│   ├── portpier-client.service          # Linux systemd unit template
+│   ├── gui_client.py                    # Legacy tkinter desktop GUI (retained for reference)
+│   └── legacy/                          # Legacy CLI client (reference only)
+└── tests/
+    └── test_web_edition_e2e.py          # End-to-end integration test suite (protocol, web console, TLS, logs, curves)
 ```
 
 ## 🚀 Quick Start
 
-### Option 1: Prebuilt EXE (recommended)
+### Option 1: Prebuilt Release Packages (Recommended)
 
-1. Download the latest release from [Releases](https://github.com/FatFatYoung/PortPier/releases)
-2. Extract and double-click `portpier_server.exe` or `portpier_client.exe`
-3. **No Python installation required**
+1. Download the package for your platform from [Releases](https://github.com/FatFatYoung/PortPier/releases):
+   - **Windows x64**: `portpier_server_setup.exe` / `portpier_client_setup.exe` (formal installers) or standalone `portpier_server.exe` / `portpier_client.exe`
+   - **Linux x64**: `portpier-server-linux-x64.tar.gz` / `portpier-client-linux-x64.tar.gz`
+   - **macOS**: `portpier-server-macos.tar.gz` / `portpier-client-macos.tar.gz`
+2. **No Python installation required** for prebuilt packages.
+3. Default local Web consoles and credentials (password change required on first login):
+   - **Relay Server**: `http://127.0.0.1:28763/` (default relay control port `8024`), username `admin` / password `admin`
+   - **Mapping Client**: `http://127.0.0.1:28764/`, username `admin` / password `admin`
 
-### Option 2: Run from Source
+### Option 2: Run from Source (Windows / Linux / macOS)
 
-#### Requirements
-- Python 3.10+
-- Windows 10/11
+Requirements: Python 3.10+
 
-#### Run the Server
+#### Run the Relay Server
 ```bash
 cd server
-python gui_server.py
+pip install -r requirements.txt
+python3 main.py --no-open
 ```
+Open `http://127.0.0.1:28763/`.
 
-#### Run the Client
+#### Run the Mapping Client
 ```bash
 cd client
-python gui_client.py
+pip install -r requirements.txt
+python3 main.py --no-open
 ```
+Open `http://127.0.0.1:28764/`.
 
-## 🌐 v2.0.0.0 Cross-platform Web Edition (Default Ports)
+See [server/README.md](server/README.md) and [client/README.md](client/README.md) for CLI flags, Windows install/uninstall details, and Linux `systemd` deployment.
 
-- **Relay Server**: `portpier_server_setup.exe` (Windows) / `server/main.py` (Linux & macOS) — default Web console **`http://127.0.0.1:28763/`**, relay control port **`8024`**
-- **Mapping Client**: `portpier_client_setup.exe` (Windows) / `client/main.py` (Linux & macOS) — default Web console **`http://127.0.0.1:28764/`**
-- Both Server and Client run independently, embed their own standalone `pages/*.html` files, support automatic OS/firewall adaptation across Windows / Linux / macOS, and provide isolated daily runtime & visitor logs with history-safe UI clear cursors.
+## 🖥️ Deployment & Usage
 
-## 🖥️ Server Deployment
+### 1. Deploy & Configure the Relay Server
 
-### 1. Start the Server
+1. Install `portpier_server_setup.exe` (Windows) or run `python3 main.py --no-open` (Linux / macOS).
+2. Open `http://127.0.0.1:28763/`, sign in with `admin` / `admin`, and set a new administrator password.
+3. Open **Server Settings** to configure:
+   - **Control Port** (default `8024`) and reach mode (`intranet` / `lan` / `internet`)
+   - **Global Port Range** (default `1000-65535`)
+   - Optional **Control Channel TLS** (auto self-signed or manual PEM certificate/key)
+   - Client / visitor IP allowlists & blocklists, denied visitor redirect URL, and trusted proxy IPs
+4. Open **Client Management** to add a client ID (with an auto-generated or custom token and allowed port range).
+5. Ensure required inbound TCP ports are allowed in your OS/cloud firewall (on Windows, the built-in **System Firewall Log** tab also provides one-click firewall log enabling).
 
-Double-click `portpier_server.exe` to start the server.
-
-### 2. Log In
-
-- Default username: `admin`
-- Default password: `admin`
-
-### 3. Configure the Server
-
-In the "System Settings" tab:
-
-1. **Control port**: the port clients connect to (default 8024)
-2. **Global default port range**: the ports clients are allowed to map
-
-### 4. Configure the Firewall
-
-If the server has a firewall, open the required ports:
-
+Example Windows PowerShell firewall rule:
 ```powershell
 New-NetFirewallRule -DisplayName "PortPier" -Direction Inbound -Protocol TCP -LocalPort 8024,10000-20000 -Action Allow
 ```
 
-## 📖 Usage
+### 2. Deploy & Configure the Mapping Client
 
-### Server Configuration
+1. Install `portpier_client_setup.exe` (Windows) or run `python3 main.py --no-open` (Linux / macOS).
+2. Open `http://127.0.0.1:28764/`, sign in with `admin` / `admin`, and set a new password.
+3. In **Connection Settings**, enter the Relay Server host, control port (`8024`), client ID, and token, then click **Save Config** and **Connect**.
+4. In **Mapping Rules**, add each relay public port mapped to a local/LAN target host and port, choosing **Visitor IP Injection** (`none`, `http`, or `proxy_v2`).
 
-1. **Start the server** - double-click `portpier_server.exe`
-2. **Default credentials** - admin / admin
-3. **Configure the listen port** - default 8024
-4. **Add clients** - in the "Client Management" tab
+### 3. Language & Windows Install / Uninstall Behavior
 
-### Client Configuration
-
-1. **Start the client** - double-click `portpier_client.exe`
-2. **Default password** - admin
-3. **Configure the server** - click "Settings" and fill in the server information
-4. **Add mapping rules** - click "Rules" to add port mappings
-5. **Connect to the server** - click "Connect"
-
-### Language Switching
-
-Click the language button in the top-right corner of the UI to switch between Chinese and English. The language setting is saved automatically.
-
-## ❓ FAQ
-
-### Q: Connection fails?
-
-- Check that the server address and port are correct
-- Check that the server firewall has the ports open
-- Check that the token is correct
-
-### Q: Port mapping not working?
-
-- Check that the local service is running
-- Check that the remote port is within the allowed range
-
-### Q: Connection drops?
-
-The client reconnects automatically; just wait. The server clears half-open sessions after a 45s heartbeat timeout, and if a duplicate connection hits `BUSY`, the client backs off 35s before retrying.
+- **Web Console**: Click the language toggle button in the top-right corner to switch between English and Chinese; the preference is saved automatically to `config.json` / `client_config.json`.
+- **Windows Installer & Uninstaller**: Both `portpier_server_setup.exe` and `portpier_client_setup.exe` detect and load your preferred language automatically (explicit `--lang` → saved `ui_lang` in config → `installer_lang.txt` → Windows `GetUserDefaultUILanguage()`). Double-clicking `uninstall.exe` loads the same language with a live `English / Chinese` toggle, stops the background service, deletes all Desktop and Start Menu shortcuts, displays an explicit topmost completion dialog, and cleans up the install folder automatically.
 
 ## 🛡️ Security
 
-- All passwords are stored with PBKDF2 hashing
-- IP allowlist / blocklist access control
-- TCP Keepalive to prevent connection timeouts
-- Optional TLS (`tls_enabled`) protecting credentials and tunnel data
-- Client tokens are stored only as PBKDF2 hashes; legacy plaintext entries are purged on load
-- **Visitor IP resolution (zero-config)** - loopback proxies (`127.0.0.1` / `::1`) are trusted by default, automatically parsing PROXY Protocol v1/v2 headers (TCP/HTTPS/HTTP) and `X-Real-Ip` / `CF-Connecting-IP` / `True-Client-IP` / `X-Forwarded-For` headers without extra `config.json` edits; external direct connections ignore spoofed headers
-- Per-packet length cap plus a bounded stream queue, preventing memory exhaustion via malicious oversized length declarations
+- **Password & Token Hashing** — Administrator passwords and client tokens are stored with PBKDF2 hashing; plaintext tokens are never echoed in `/api/state` and legacy plaintext entries are purged on load.
+- **Forced First-Login Password Change** — Default `admin` / `admin` requires setting a new password before accessing management APIs.
+- **IP Access Control** — Supports CIDR, IP ranges, and wildcard allowlists/blocklists for both relay clients and external visitors, plus optional redirect URL for denied visitors.
+- **TLS Encryption** — Optional TLS (`tls_enabled`) for control channel and tunnel data. Server refuses to start if a configured certificate is missing; client supports system CA or custom PEM (`tls_ca_file`) and explicit `tls_insecure_skip_verify`.
+- **Spoof-Proof Visitor IP Resolution** — Loopback proxies (`127.0.0.1` / `::1`) are trusted by default, automatically parsing PROXY Protocol v1/v2 and HTTP headers (`X-Real-Ip`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`); direct external connections ignore spoofed headers. Additional cross-machine proxies can be configured in `trusted_proxies`.
+- **Memory & Queue Protection** — Declared per-packet length is bounded by `max_packet_size` (default 1 MiB) with a bounded stream queue to prevent memory exhaustion.
 
-**TLS & Reverse-Proxy configuration (config.json on both ends):**
-
-- Server: `tls_enabled: true` plus `tls_certfile` / `tls_keyfile` (PEM); refuses to start when the certificate is missing, never falls back to plaintext
-- Client: `tls_enabled: true` plus optional `tls_ca_file` (leave empty to use the system CA); `tls_insecure_skip_verify: true` explicitly skips verification (encrypted but unauthenticated)
-- Reverse-proxy / frp deployment: loopback (`127.0.0.1` / `::1`) is always trusted by default; for cross-machine proxies, add proxy IPs/CIDR/ranges in `trusted_proxies`. Supports both PROXY Protocol v1/v2 (e.g. `frps` `transport.proxyProtocolVersion = "v2"`) and HTTP headers (`X-Real-Ip`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`)
-- `max_packet_size`: upper bound for declared per-packet length (bytes, default 1048576 = 1 MiB; oversized packets disconnect); configurable in both config.json files
+**TLS & Reverse-Proxy configuration (`config.json` / `client_config.json`):**
+- Server: `tls_enabled: true` with `tls_certfile` / `tls_keyfile` (PEM)
+- Client: `tls_enabled: true` with optional `tls_ca_file` (defaults to system CA); `tls_insecure_skip_verify: true` skips certificate verification
+- Reverse-proxy (`frp` / Nginx / HAProxy): loopback is trusted automatically; add cross-machine proxy IPs/CIDRs to `trusted_proxies`
 
 ## 🏗️ Architecture
 
 ### System Architecture
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │                          Internet                           │
 └─────────────────────────────────────────────────────────────┘
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                            Server                           │
+│                     Relay Server (:8024)                    │
+│  Web Console (127.0.0.1:28763) │ ACL / TLS │ Visitor Logs   │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐          │
 │  │ Control     │  │ Mapped 1    │  │ Mapped 2    │   ...    │
-│  │ (8024)      │  │ (80)        │  │ (443)       │          │
+│  │ (8024)      │  │ (20001)     │  │ (20002)     │          │
 │  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘          │
-│         │                │                │                 │
 │         └────────────────┼────────────────┘                 │
-│                          │                                  │
-│                    ┌─────▼─────┐                            │
-│                    │ Client    │                            │
-│                    │ Handler   │                            │
-│                    └───────────┘                            │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              │ TCP connection
-                              ▼
+└──────────────────────────┼──────────────────────────────────┘
+                           │ Persistent TCP / TLS Tunnel
+                           ▼
 ┌─────────────────────────────────────────────────────────────┐
-│                            Client                           │
+│                        Mapping Client                       │
+│  Web Console (127.0.0.1:28764) │ Auto-Reconnect │ UV/Hits   │
 │  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐          │
 │  │ Local Svc 1 │  │ Local Svc 2 │  │ Local Svc 3 │   ...    │
-│  │ (80)        │  │ (443)       │  │ (22)        │          │
-│  └──────┬──────┘  └──────┬──────┘  └──────┬──────┘          │
-│         │                │                │                 │
-│         └────────────────┼────────────────┘                 │
-│                          │                                  │
-│                    ┌─────▼─────┐                            │
-│                    │ Proxy     │                            │
-│                    │ Client    │                            │
-│                    └───────────┘                            │
-└─────────────────────────────────────────────────────────────┘
-                              │
-                              ▼
-┌─────────────────────────────────────────────────────────────┐
-│                       Local Network                         │
-│  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐          │
-│  │ Web         │  │ HTTPS       │  │ SSH         │   ...    │
-│  │ (80)        │  │ (443)       │  │ (22)        │          │
+│  │ (HTTP+IP)   │  │ (PROXY v2)  │  │ (TCP raw)   │          │
 │  └─────────────┘  └─────────────┘  └─────────────┘          │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-### Data Flow
+### Protocol & Data Flow
 
-#### 1. Client Connection Flow
+- **Framing**: `4-byte big-endian Length | 4-byte stream_id | Payload`
+- **`stream_id == 0`**: Control channel messages — empty payload is heartbeat ping (client sends every 15s; server clears idle/half-open sessions after 45s); JSON payload carries `auth`, `hello`, `sync`, `add`, `remove`, `pong`, `rule_added`, `rule_removed`.
+- **`stream_id > 0`**: Multiplexed TCP data stream forwarded bidirectionally between external visitors and local target services, optionally prefixed with spoof-proof HTTP headers or PROXY Protocol v2.
+- **Session Safety**: Active online clients are protected from duplicate connections (`BUSY` with 35s client backoff), and `conn_id` tracking isolates reconnect tasks cleanly.
 
+## 🧪 Running Tests
+
+Run the automated end-to-end test suite (verifies standalone HTML, cross-platform OS/firewall helpers, spoof-proof HTTP & PROXY v2 injection, authentication, TLS control channel, separated runtime/visitor logs, history-safe clear cursors, and traffic curves):
+
+```bash
+python3 tests/test_web_edition_e2e.py
 ```
-   Client                     Server
-   │                          │
-   │  1. TCP / TLS connect    │
-   │ ────────────────────────>│
-   │                          │
-   │  2. Send client_id       │
-   │ ────────────────────────>│
-   │                          │
-   │  3. Send token           │
-   │ ────────────────────────>│
-   │                          │
-   │  4. Auth result          │
-   │     (OK / BUSY / DENIED) │
-   │ <────────────────────────│
-   │                          │
-   │  5. Sync rules           │
-   │     (+ client_conn_id)   │
-   │ ────────────────────────>│
-   │                          │
-   │  6. Server hello         │
-   │     (conn_id, optional)  │
-   │ <────────────────────────│
-   │                          │
-   │  7. Heartbeat (15s)      │
-   │     (45s server timeout) │
-   │ ────────────────────────>│
-```
-
-#### 2. Data Forwarding Flow
-
-```
- Visitor              Server                Client                Local Service
- │                      │                     │                     │
- │  1. HTTP request     │                     │                     │
- │ ────────────────────>│                     │                     │
- │                      │                     │                     │
- │                      │  2. Assign stream_id│                     │
- │                      │ ───────────────────>│                     │
- │                      │                     │                     │
- │  3. Forward data     │                     │                     │
- │ ────────────────────>│ ───────────────────>│ ───────────────────>│
- │                      │                     │                     │
- │  4. Return response  │                     │                     │
- │ <────────────────────│ <───────────────────│ <───────────────────│
- │                      │                     │                     │
-```
-
-### Core Components
-
-#### Server Components
-
-1. **GUI Server** (`gui_server.py`)
-   - tkinter visual management UI
-   - Client management
-   - Rule configuration
-   - Log viewer
-   - Firewall logs
-   - IP access control
-
-2. **Protocol Handler** (`common.py`)
-   - Packet encoding/decoding
-   - Flow control
-   - Heartbeat mechanism
-
-3. **Client Handler**
-   - Client connection management
-   - Authentication
-   - Rule synchronization
-   - Data forwarding
-
-#### Client Components
-
-1. **GUI Client** (`gui_client.py`)
-   - tkinter visual configuration UI
-   - Server configuration
-   - Rule management
-   - Log viewer
-
-2. **Proxy Client**
-   - Local port listening
-   - Data forwarding
-   - Automatic reconnection
-
-### Protocol Format
-
-#### Packet Format
-
-```
-+──────────────+──────────────+──────────────+
-│ Length (4B)  │ stream_id    │ Payload      │
-│              │ (4B)         │ (variable)   │
-+──────────────+──────────────+──────────────+
-```
-
-#### stream_id Meaning
-
-| stream_id | Meaning |
-|-----------|---------|
-| 0 | Control message (heartbeat, rule operations) |
-| > 0 | Data stream (maps to a specific connection) |
-
-#### Control Message Format
-
-- Empty payload (`stream_id=0`, 0 bytes): heartbeat ping (client every 15s; server clears idle/half-open sessions after 45s)
-- JSON payload (`stream_id=0`):
-
-```json
-{
-  "action": "sync|add|remove|hello|pong|rule_added|rule_removed",
-  "public_port": 80,
-  "target_host": "127.0.0.1",
-  "target_port": 8080
-}
-```
-
-### Security Mechanisms
-
-#### 1. Authentication
-
-- The client sends client_id and token on connect
-- The server verifies that the token matches
-- Tokens are stored with PBKDF2 hashing
-
-#### 2. IP Access Control
-
-- Allowlist/blocklist for client connection IPs
-- Allowlist/blocklist for visitor IPs
-- Supports CIDR, IP ranges, and wildcard formats
-
-#### 3. Password Protection
-
-- The client GUI requires a password to log in
-- Passwords are stored with PBKDF2 hashing
-- Password change supported
-
-### Performance Optimizations
-
-#### 1. Async Architecture
-
-- Asynchronous I/O implemented with Python asyncio
-- High-concurrency connection support
-
-#### 2. Buffer Optimization
-
-- Read buffer: 64KB
-- Write buffer: 64KB
-- Fewer system calls
-
-#### 3. TCP Keepalive
-
-- TCP Keepalive enabled to prevent connection timeouts
-- Parameters: 60s idle, 15s interval, 5 retries
-
-### Extensibility
-
-#### 1. Adding a New Transport Protocol
-
-Extend the encode/decode functions in `common.py`.
-
-#### 2. Adding a New Authentication Method
-
-Modify the authentication logic in the server's `handle_client`.
-
-#### 3. Adding New Access Control
-
-Add a new check function on the server side; see `is_ip_allowed` for reference.
 
 ## 📝 Changelog
 
 ### 2.0.0.0
-
 #### Added
-- 🌐 **Cross-platform standalone Web editions** - refactored both server (`server/`) and client (`client/`) into independent headless background services with built-in Flask + Waitress web consoles and standalone HTML pages under `pages/` (zero HTML embedded in Python code), supporting Windows, Linux, and macOS with automatic OS, privilege, and firewall-backend detection
-- 📊 **Separated daily runtime & visitor logs with curves** - isolated daily runtime logs and JSONL visitor logs on both server (allowed/blocked) and client (with `none` / `http` / `proxy_v2` visitor IP injection tags), history-safe UI clear cursors that never delete local archives, and built-in hourly/daily Online Visitors and Traffic curves
-- 📦 **Cross-platform release packaging** - added standalone build scripts for Windows x64 single-file executables (`pages/*.html` bundled inside each EXE with full-chain sanitization gate) plus Linux (`systemd`) and macOS (`launchd`) standalone server and client packages
+- 🌐 **Cross-Platform Standalone Web Edition** — Independent Flask + Waitress web consoles for both Server (`http://127.0.0.1:28763/`, control port `8024`) and Client (`http://127.0.0.1:28764/`) with standalone `pages/*.html` (`login.html`, `admin.html` / `client.html`, `denied.html`), `/favicon.ico`, and forced password change on first login across Windows, Linux, and macOS
+- 🔥 **Cross-Platform System Firewall Log Viewer** — Auto-adapts to Windows Defender Firewall (`ALLOW` / `DROP`), Linux (`ufw` / `firewalld` / `nftables` / `iptables` / `journalctl`), and macOS (`pf`) with a structured overflow-proof two-card layout, counts, and view-only clear
+- 📊 **Separated Daily Runtime & Visitor Logs + Curves** — Isolated daily runtime logs and JSONL visitor logs on both Server and Client, history-safe UI clear cursors preserving archived log files, and built-in hourly/daily Online Visitors (injection-enabled rules) & Traffic (all rules) curves
+- 📦 **Cross-Platform Release Packaging & Hardened Windows Installer** — Windows x64 formal installers (`portpier_server_setup.exe` / `portpier_client_setup.exe`) & standalone EXEs with embedded HTML & full-chain sanitization gates, single canonical Desktop + Start Menu shortcuts, topmost completion/uninstall dialogs, thorough shortcut & install directory cleanup, and user-habit language auto-loading (`config.json` / Windows UI language) with live `English / Chinese` switching in the uninstaller; plus Linux (`systemd`) and macOS (`launchd`) standalone packages
+- 💾 **Poll-Safe Settings Forms** — Dirty-state protection prevents periodic status polling from overwriting unsaved Connection Settings or Server Settings edits
 
 ### 1.4.1.0
-
 #### Fixed
 - 🐛 Fixed `NameError` on local `reader`/`writer` in client `_try_reconnect()`, which dropped connections immediately after authentication and caused a 15s reconnect loop
 - 🐛 Guarded server control-channel stream writes with `write_lock` to prevent packet interleaving with control messages
 - 🏷️ Added Windows PE version and copyright metadata (`1.4.1.0`) to both executables
 
 ### 1.4.0
-
 #### Added
-- 🌐 **Zero-config real visitor IP resolution** - loopback proxies (`127.0.0.1` / `::1`) are trusted by default with automatic PROXY Protocol v1/v2 parsing (TCP/HTTPS/HTTP) and extended HTTP header support (`X-Real-Ip`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`); external direct connections ignore spoofed headers, while `trusted_proxies` adds extra cross-machine proxies
-- ↔️ **Resizable server panels** - replaced the fixed-width left management panel with a draggable horizontal `PanedWindow` that preserves the adjusted width across language switches
-- 🔍 **Non-spam connection diagnostics** - added `conn_id` generation tracking, directional `rx:/tx:` ring-buffer summaries on disconnect, and structured server timeout logs (`conn_id`, `connected_at`, `last_seen`, `last_rx_type`, `pkt_count`, `hb_count`)
+- 🌐 **Zero-config real visitor IP resolution** — loopback proxies (`127.0.0.1` / `::1`) trusted by default with automatic PROXY Protocol v1/v2 parsing and extended HTTP headers (`X-Real-Ip`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`)
+- ↔️ **Resizable server panels** — draggable horizontal `PanedWindow` preserving adjusted width across language switches
+- 🔍 **Non-spam connection diagnostics** — `conn_id` generation tracking, directional `rx:/tx:` summaries on disconnect, and structured server timeout logs
 
 #### Changed
-- 🛡️ **Exclusive session safety & heartbeat liveness** - kept active online clients protected from duplicate connections while adding a 45s server-side application-layer heartbeat timeout to clear half-open/zombie sessions; duplicate authenticated attempts now receive `BUSY` (distinct from `DENIED` auth failures) before `OK` and back off on the client
-- 🖥️ **Responsive settings layout** - shortened the trusted-proxy field label, bound the settings scroll canvas to the panel width, and placed field hints full-width so all inputs remain visible without clipping
+- 🛡️ **Exclusive session safety & heartbeat liveness** — 45s server-side application-layer heartbeat timeout clearing half-open/zombie sessions; `BUSY` response with client backoff on duplicate connections
+- 🖥️ **Responsive settings layout** — full-width field hints and clipped-free settings layout
 
 #### Fixed
-- 🐛 Isolated client `read_loop`, `heartbeat`, and stream tasks by `conn_id` with explicit cancellation on reconnect, preventing stale connection tasks from disrupting newly established connections
-- 🐛 Fixed client socket leaks on rejected reconnect attempts and stopped infinite auto-reconnect loops on `DENIED` responses
-- 🐛 Refined server timeout counters (`pkt_count`, `hb_count`, `last_rx_type`) and directional `rx:/tx:` client ring-buffer logs
+- 🐛 Isolated client `read_loop`, `heartbeat`, and stream tasks by `conn_id` with explicit cancellation on reconnect
+- 🐛 Fixed client socket leaks on rejected reconnect attempts and stopped infinite auto-reconnect loops on `DENIED`
+- 🐛 Refined server timeout counters and directional `rx:/tx:` client ring-buffer logs
 
 ### 1.3.0
-
 #### Security
-- 🔒 **Memory exhaustion protection** - declared packet length is capped at 1 MiB; the stream queue is now a bounded queue
-- 🔒 **Plaintext token removal** - `allowed_clients.json` no longer stores plaintext tokens; legacy plaintext entries are purged on load
-- 🔒 **TLS encryption** - optional TLS for the control channel and tunnel data (server certificate/key, client CA verification)
+- 🔒 **Memory exhaustion protection** — 1 MiB per-packet cap and bounded stream queue
+- 🔒 **Plaintext token removal** — PBKDF2 hashed `allowed_clients.json` with automatic legacy plaintext purge
+- 🔒 **TLS encryption** — optional TLS for control channel and tunnel data
 
 #### Fixed
-- 🐛 Fixed gui_client.py failing to start due to an import of the relocated common module
-- 🐛 Fixed a NameError caused by a missing `logging` import on the authentication-failure path
+- 🐛 Fixed `gui_client.py` startup import error and authentication-failure logging `NameError`
 
 ### 1.2.0
-
 #### Changed
-- ✨ **Smoother language switching** - the UI rebuild now carries over the runtime log
-  - Fixes the previous loss of logs after switching language
-  - Server: the main log and firewall logs (blocked/allowed) are refreshed while keeping history
-  - Client: the connection log transitions smoothly instead of being cleared
-
-#### Technical
-- 🔧 **UI state management convention** - introduced the "Save-Destroy-Rebuild-Restore" pattern
-- 🔧 **ScrolledText state handling** - fixed the silent failure when inserting history text in read-only mode
+- ✨ **Smoother language switching** — preserves runtime and firewall logs across language changes
 
 ### 1.1.0
-
 #### Added
-- 🌐 **English/Chinese bilingual support** - full UI internationalization
-  - Both server and client support Chinese/English switching
-  - The language button shows the target language
-  - The UI rebuilds immediately after switching
-  - The language setting is saved automatically
-- 📝 **Localized log messages** - all connection logs support Chinese and English
-
-#### Fixed
-- 🐛 Fixed the language button display logic
-- 🐛 Fixed scrolling on the server settings page
-- 🐛 Fixed the config file path issue on first run
-- 🐛 Fixed the double-window issue at startup
+- 🌐 **English/Chinese bilingual support** — full UI internationalization and localized logs
 
 ### 1.0.0
-
 #### Added
-- ✨ Server-side visual management UI (tkinter GUI)
-- ✨ Client-side visual configuration UI
-- ✨ Multiple concurrent client connections
-- ✨ Client authentication
-- ✨ Real-time connection logs
-- ✨ Firewall log viewer
-- ✨ IP allowlist/blocklist access control
-- ✨ Automatic reconnection
-- ✨ Single-file EXE packaging
-
-#### Technical Highlights
-- Async architecture based on Python asyncio
-- TCP Keepalive to prevent connection timeouts
-- 64KB buffers for faster transfers
-- CIDR, IP range, and wildcard IP formats
-
-## 🆚 Comparison with Similar Tools
-
-| Feature | PortPier | frp | ngrok | natpass |
-|---------|----------|-----|-------|---------|
-| **Language** | Python | Go | Go | Go |
-| **GUI** | ✅ | ❌ | ❌ | ❌ |
-| **English/Chinese UI** | ✅ | ❌ | ✅ | ❌ |
-| **Learning curve** | ⭐ Easy | ⭐⭐ Medium | ⭐ Easy | ⭐⭐⭐ Complex |
-| **Target users** | Beginners / Windows | Developers | Developers | Ops |
-| **Self-hosted** | ✅ | ✅ | ❌ | ✅ |
+- ✨ Initial Server and Client release with visual GUI, authentication, IP ACL, automatic reconnection, and single-file EXE packaging
 
 ## 🤝 Contributing
 
-Thank you for your interest in PortPier! Here is how you can contribute.
-
-### 🐛 Report Bugs
-
-1. Make sure the bug has not already been reported in [Issues](https://github.com/FatFatYoung/PortPier/issues)
-2. Open a new Issue including:
-   - A clear title and description
-   - Steps to reproduce
-   - Expected and actual behavior
-   - System environment information
-
-### 💡 Suggest Features
-
-Open a new Issue in [Issues](https://github.com/FatFatYoung/PortPier/issues) and label it `enhancement`.
-
-### 🔧 Submit Code
-
-1. Fork this repository
-2. Create a branch: `git checkout -b feature/your-feature`
-3. Commit your changes: `git commit -m 'Add your feature'`
-4. Push the branch: `git push origin feature/your-feature`
-5. Open a Pull Request
-
-#### Code Style
-
-- Use Python 3.10+ syntax
-- Follow PEP 8
-- Add necessary comments
-- Make sure the code runs correctly
-
-### 📝 Improve Documentation
-
-- Fix typos
-- Supplement usage instructions
-- Add sample code
-
-### 📧 Contact
-
-If you have any questions, reach out via:
-- Opening an [Issue](https://github.com/FatFatYoung/PortPier/issues)
-- Email: fafafat@qq.com
+1. Report bugs or suggest features in [Issues](https://github.com/FatFatYoung/PortPier/issues)
+2. Fork the repository, create a feature branch, follow PEP 8 with Python 3.10+, and submit a Pull Request
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License - see [LICENSE](LICENSE) for details.
 
 For third-party open-source component notices, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
