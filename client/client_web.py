@@ -20,7 +20,7 @@ import common as cmn
 import client_i18n as i18n
 from client_engine import MappingClientEngine
 
-VERSION = '1.4.1.1'
+VERSION = '2.0.0.0'
 DEFAULT_CLIENT_CONFIG = {
     'version': VERSION,
     'ui_lang': 'zh',

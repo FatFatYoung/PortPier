@@ -21,7 +21,7 @@ import common as cmn
 import server_i18n as i18n
 from server_engine import RelayServerEngine
 
-VERSION = '1.4.1.1'
+VERSION = '2.0.0.0'
 DEFAULT_CONFIG = {
     'version': VERSION,
     'ui_lang': 'zh',

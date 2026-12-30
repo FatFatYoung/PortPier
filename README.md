@@ -389,6 +389,13 @@ Add a new check function on the server side; see `is_ip_allowed` for reference.
 
 ## 📝 Changelog
 
+### 2.0.0.0
+
+#### Added
+- 🌐 **Cross-platform standalone Web editions** - refactored both server (`server/`) and client (`client/`) into independent headless background services with built-in Flask + Waitress web consoles and standalone HTML pages under `pages/` (zero HTML embedded in Python code), supporting Windows, Linux, and macOS with automatic OS, privilege, and firewall-backend detection
+- 📊 **Separated daily runtime & visitor logs with curves** - isolated daily runtime logs and JSONL visitor logs on both server (allowed/blocked) and client (with `none` / `http` / `proxy_v2` visitor IP injection tags), history-safe UI clear cursors that never delete local archives, and built-in hourly/daily Online Visitors and Traffic curves
+- 📦 **Cross-platform release packaging** - added standalone build scripts for Windows x64 single-file executables (`pages/*.html` bundled inside each EXE with full-chain sanitization gate) plus Linux (`systemd`) and macOS (`launchd`) standalone server and client packages
+
 ### 1.4.1.0
 
 #### Fixed
