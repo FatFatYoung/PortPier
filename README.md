@@ -6,6 +6,25 @@ A lightweight, self-hosted TCP port mapping and NAT traversal suite built in Pyt
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)]()
 
+## 💡 Why PortPier 2.0.0.0 (Core Advantages)
+
+1. **Zero-YAML Dual Web Consoles** — Manage both the Relay Server and Mapping Client entirely in the browser (`http://127.0.0.1:28763/` and `http://127.0.0.1:28764/`). Add clients, issue/reset tokens, configure port mappings, enable auto self-signed TLS, and monitor active connections without hand-editing config files. Full English / Chinese switching with forced password change on first login.
+2. **Spoof-Proof Real Visitor IP Injection** — Most TCP relay tools hide real client IPs behind `127.0.0.1` or the relay host. PortPier supports **per-rule Visitor IP Injection**: inject real visitor IPs via spoof-proof HTTP headers (`X-Real-Ip`, `X-Forwarded-For`, `CF-Connecting-IP`, `True-Client-IP`) or native **PROXY Protocol v2** for raw TCP / HTTPS / Nginx / HAProxy / database services, automatically trusting loopback proxies while rejecting forged headers from direct external connections.
+3. **Built-In Visitor Analytics & Safe Log Archives** — Daily runtime logs and JSONL visitor logs are cleanly separated on both Server (allowed / blocked) and Client (tagged by injection mode). Clearing the UI view never deletes archived log files on disk, and built-in **Online Visitors** (injection-enabled rules only) and **Traffic** (all rules) hourly/daily charts are ready out of the box.
+4. **Auto-Adapted System Firewall Log Viewer** — When troubleshooting connectivity, the Server console automatically detects and parses host firewall logs across **Windows Defender Firewall** (`ALLOW` / `DROP`), **Linux** (`ufw` / `firewalld` / `nftables` / `iptables` / `journalctl`), and **macOS** (`pf`) in a clean structured view.
+5. **True Cross-Platform Standalone Delivery & Clean Windows Ops** — Prebuilt **Windows x64** installers (`portpier_server_setup.exe` / `portpier_client_setup.exe`) and standalone EXEs require **no Python runtime**, include system tray icons, logon auto-start, single canonical Desktop & Start Menu shortcuts, user-habit language auto-loading, and clean one-click uninstall (removing all shortcuts and the install folder automatically). **Linux** (`systemd`) and **macOS** (`launchd`) ship as ready-to-run standalone packages.
+6. **Lightweight, Zero External DB, Security-Hardened** — Runs on `flask` + `waitress` (+ `cryptography` on Server) using local JSON and built-in SQLite WAL (no MySQL or Redis required), with PBKDF2 password/token hashing, CIDR/range/wildcard allowlists & blocklists, optional TLS, per-packet size bounds, and automatic cleanup of half-open zombie sessions.
+
+## 📌 Version & Default Endpoints at a Glance (`v2.0.0.0`)
+
+| Component | Default Web Console | Relay / Control Port | Windows Install Dir | Config Files | Default Login |
+|---|---|---|---|---|---|
+| **Relay Server** | `http://127.0.0.1:28763/` | `8024` (configurable) | `%SystemDrive%\PortPierServer` | `config.json`, `server.db`, `logs/` | `admin` / `admin` (forced change) |
+| **Mapping Client** | `http://127.0.0.1:28764/` | Connects to Server `:8024` | `%SystemDrive%\PortPierClient` | `client_config.json`, `client_rules.json`, `client_admin.db`, `logs/` | `admin` / `admin` (forced change) |
+
+- **Supported OS**: Windows 10 / 11 / Server (x64), Linux x64 (`systemd`), macOS (`launchd`).
+- **Built-in Languages**: English & Simplified Chinese (one-click toggle in Web consoles, and auto-loaded from saved config / OS UI language in Windows installers & uninstallers).
+
 ## ✨ Features
 
 ### Relay Server (`server/`)
@@ -138,7 +157,39 @@ New-NetFirewallRule -DisplayName "PortPier" -Direction Inbound -Protocol TCP -Lo
 3. In **Connection Settings**, enter the Relay Server host, control port (`8024`), client ID, and token, then click **Save Config** and **Connect**.
 4. In **Mapping Rules**, add each relay public port mapped to a local/LAN target host and port, choosing **Visitor IP Injection** (`none`, `http`, or `proxy_v2`).
 
-### 3. Language & Windows Install / Uninstall Behavior
+### 3. Receiving Real Visitor IP in Your Local Service
+
+When enabling **Visitor IP Injection** on a client mapping rule, your local backend receives the real external visitor IP directly:
+
+- **`http` mode (HTTP / Web Apps)**: PortPier injects `X-Real-Ip`, `X-Forwarded-For`, `CF-Connecting-IP`, and `True-Client-IP` headers (stripping/ignoring spoofed headers from direct external callers). Standard web frameworks (Flask, Express, Nginx `real_ip_header X-Real-Ip`) read it directly.
+- **`proxy_v2` mode (HTTPS / Raw TCP / Nginx / HAProxy / Databases)**: PortPier prepends a standard HAProxy PROXY Protocol v2 header carrying the real visitor IP and port. For example, in Nginx:
+
+```nginx
+server {
+    listen 80 proxy_protocol;
+    server_name _;
+    real_ip_header proxy_protocol;
+    # Use $proxy_protocol_addr for the real visitor IP
+}
+```
+
+- **`none` mode**: Pure transparent TCP passthrough without modifying stream bytes.
+
+### 4. Key Configuration Fields & CLI Options
+
+**Server (`config.json`)**: `web_port` (`28763`), `admin_mode` (`local` / `lan` / `internet`), `control_port` (`8024`), `control_reach_mode` (`intranet` / `lan` / `internet`), `global_port_range` (`1000-65535`), `tls_enabled` & `tls_cert_mode` (`auto` / `manual`), `firewall.mode` (`off` / `blacklist` / `whitelist`), `trusted_proxies`, `max_packet_size`.
+
+**Client (`client_config.json` & `client_rules.json`)**: `web_port` (`28764`), `admin_mode` (`local` / `lan` / `internet`), `server_host`, `server_port` (`8024`), `client_id`, `token`, `tls_enabled`, `tls_ca_file`, `tls_insecure_skip_verify`, `auto_connect`, and per-rule `{public_port, target_host, target_port, inject_ip}`.
+
+**Common CLI Flags (both Server and Client)**: `--host <addr>`, `--port <port>`, `--no-open`, `--data-dir <path>`, `--autostart`, `--stop` (plus `--no-auto-start` on Server, `--auto-connect` on Client).
+
+**Linux `systemd` Quick Start**:
+```bash
+sudo cp server/portpier-server.service /etc/systemd/system/   # or client/portpier-client.service
+sudo systemctl daemon-reload && sudo systemctl enable --now portpier-server
+```
+
+### 5. Language & Windows Install / Uninstall Behavior
 
 - **Web Console**: Click the language toggle button in the top-right corner to switch between English and Chinese; the preference is saved automatically to `config.json` / `client_config.json`.
 - **Windows Installer & Uninstaller**: Both `portpier_server_setup.exe` and `portpier_client_setup.exe` detect and load your preferred language automatically (explicit `--lang` → saved `ui_lang` in config → `installer_lang.txt` → Windows `GetUserDefaultUILanguage()`). Double-clicking `uninstall.exe` loads the same language with a live `English / Chinese` toggle, stops the background service, deletes all Desktop and Start Menu shortcuts, displays an explicit topmost completion dialog, and cleans up the install folder automatically.
@@ -275,6 +326,18 @@ python3 tests/test_web_edition_e2e.py
 ### 1.0.0
 #### Added
 - ✨ Initial Server and Client release with visual GUI, authentication, IP ACL, automatic reconnection, and single-file EXE packaging
+
+## 🆚 Comparison with Similar Tools
+
+| Feature | PortPier 2.0 | frp | ngrok | natpass |
+|---------|--------------|-----|-------|---------|
+| **Implementation** | Python (zero external DB) | Go | Go | Go |
+| **Built-in Dual Web Console** | ✅ Server + Client | ⚠️ Dashboard read-only | ✅ Cloud-hosted | ✅ |
+| **Spoof-Proof Visitor IP Injection** | ✅ HTTP headers + PROXY v2 per rule | ⚠️ Requires custom config | ⚠️ Paid plan | ❌ |
+| **Built-in Visitor Logs & UV/Hits Curves** | ✅ Runtime & Visitor separated | ❌ | ⚠️ Paid plan | ❌ |
+| **OS System Firewall Log Viewer** | ✅ Windows / Linux / macOS | ❌ | ❌ | ❌ |
+| **Windows Installer, Tray & Clean Uninstall** | ✅ With user-habit i18n | ❌ Manual service/config | ⚠️ Agent CLI | ⚠️ Basic |
+| **Self-Hosted & Zero External DB** | ✅ Local JSON + SQLite WAL | ✅ | ❌ | ✅ |
 
 ## 🤝 Contributing
 
