@@ -26,10 +26,16 @@ else:
 
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
+_INST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'installer')
+if not FROZEN and os.path.isdir(_INST_DIR):
+    _INST_DIR = os.path.abspath(_INST_DIR)
+    if _INST_DIR not in sys.path:
+        sys.path.insert(0, _INST_DIR)
 
 import common as cmn
 from server_web import ServerWebApp, VERSION
 from tray import TrayIcon
+import shortcuts as sc
 
 TASK_NAME = 'PortPierServer'
 MUTEX_NAME = 'Global\\PortPierServer_Service_Mutex'
@@ -176,25 +182,14 @@ def _stop_service(app_dir: str, quiet_mode: bool = False) -> int:
 def _setup_shortcuts(app_dir: str, exe_path: str):
     if sys.platform != 'win32':
         return
-    ps = (
-        "$ws=New-Object -ComObject WScript.Shell; "
-        "$dirs=@($ws.SpecialFolders('Desktop'),(Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs')); "
-        "foreach($d in $dirs){ New-Item -ItemType Directory -Force -Path $d|Out-Null; "
-        "$l=$ws.CreateShortcut((Join-Path $d 'PortPier Server.lnk')); "
-        "$l.TargetPath='%s'; $l.WorkingDirectory='%s'; $l.IconLocation='%s,0'; $l.Save() }"
-    ) % (exe_path, app_dir, exe_path)
-    _quiet_run(['powershell', '-NoProfile', '-Command', ps])
+    sc.create_shortcuts(['PortPier Server.lnk', 'PortPierServer.lnk'], exe_path, app_dir)
 
 
-def _remove_shortcuts():
+def _remove_shortcuts(app_dir: str = ''):
     if sys.platform != 'win32':
         return
-    ps = (
-        "$ws=New-Object -ComObject WScript.Shell; "
-        "$dirs=@($ws.SpecialFolders('Desktop'),(Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs')); "
-        "foreach($d in $dirs){ $p=Join-Path $d 'PortPier Server.lnk'; if(Test-Path $p){ Remove-Item $p -Force } }"
-    )
-    _quiet_run(['powershell', '-NoProfile', '-Command', ps])
+    exe_path = os.path.join(app_dir, 'portpier_server.exe') if app_dir else ''
+    sc.remove_shortcuts(['PortPier Server.lnk', 'PortPierServer.lnk'], target_exe=exe_path, product_prefix='portpier server')
 
 
 def _do_install(app_dir: str, lang: str = 'zh') -> int:
@@ -217,7 +212,7 @@ def _do_uninstall(app_dir: str, lang: str = 'zh') -> int:
     _stop_service(app_dir, quiet_mode=True)
     _quiet_run(['schtasks', '/end', '/tn', TASK_NAME])
     _quiet_run(['schtasks', '/delete', '/f', '/tn', TASK_NAME])
-    _remove_shortcuts()
+    _remove_shortcuts(app_dir)
     return 0
 
 

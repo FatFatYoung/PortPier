@@ -15,6 +15,11 @@ import sys
 import time
 import zipfile
 
+_SRC_DIR = sys._MEIPASS if getattr(sys, 'frozen', False) else os.path.dirname(os.path.abspath(__file__))
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+import shortcuts as sc
+
 VERSION = '2.0.0.0'
 PRODUCT_NAME = 'PortPier Server'
 DIR_NAME = 'PortPierServer'
@@ -54,7 +59,7 @@ STR = {
             'Exit: right-click the tray icon -> Exit Server\n'
             'Uninstall: double-click %s\\uninstall.exe'
         ),
-        'body_uninstall': 'Server stopped, auto-start task and shortcuts removed.\n\nYou may now delete the folder: %s',
+        'body_uninstall': 'Server stopped, auto-start task and shortcuts removed.\n\nClick Close to finish and remove the install folder:\n%s',
         'close': 'Close',
     },
     'zh': {
@@ -85,7 +90,7 @@ STR = {
             '退出：右键右下角托盘图标 → 退出服务端\n'
             '卸载：双击 %s\\uninstall.exe'
         ),
-        'body_uninstall': '服务端已停止，开机自启与快捷方式已移除。\n\n可删除安装目录：%s',
+        'body_uninstall': '服务端已停止，开机自启与桌面/开始菜单快捷方式已全部清除。\n\n点击「关闭」将自动清理安装目录：%s',
         'close': '关 闭',
     },
 }
@@ -147,23 +152,9 @@ def single_instance():
 def _shortcuts(action: str, dst: str):
     exe = os.path.join(dst, EXE_NAME)
     if action == 'create':
-        ps = (
-            "$ws=New-Object -ComObject WScript.Shell; "
-            "$dirs=@($ws.SpecialFolders('Desktop'),(Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs')); "
-            "foreach($d in $dirs){ New-Item -ItemType Directory -Force -Path $d|Out-Null; "
-            "$l=$ws.CreateShortcut((Join-Path $d '%s')); "
-            "$l.TargetPath='%s'; $l.WorkingDirectory='%s'; $l.IconLocation='%s,0'; $l.Save() }"
-        ) % (LNK_NAME, exe, dst, exe)
+        sc.create_shortcuts([LNK_NAME, 'PortPierServer.lnk'], exe, dst)
     else:
-        ps = (
-            "$ws=New-Object -ComObject WScript.Shell; "
-            "$dirs=@($ws.SpecialFolders('Desktop'),(Join-Path $env:APPDATA 'Microsoft\\Windows\\Start Menu\\Programs')); "
-            "foreach($d in $dirs){ $p=Join-Path $d '%s'; if(Test-Path $p){ Remove-Item $p -Force } }"
-        ) % LNK_NAME
-    try:
-        quiet(['powershell', '-NoProfile', '-Command', ps])
-    except Exception:
-        pass
+        sc.remove_shortcuts([LNK_NAME, 'PortPierServer.lnk'], target_exe=exe, product_prefix='portpier server')
 
 
 def install_steps(step, T, lang='zh') -> str:
@@ -238,7 +229,7 @@ def install_steps(step, T, lang='zh') -> str:
     return dst
 
 
-def uninstall_steps(step, T) -> str:
+def uninstall_steps(step, T) -> tuple:
     dst = install_dir()
     step(T['step_stop'])
     exe = os.path.join(dst, EXE_NAME)
@@ -248,12 +239,14 @@ def uninstall_steps(step, T) -> str:
             time.sleep(0.8)
         except Exception:
             pass
-    _shortcuts('remove', dst)
     step(T['step_unregister'])
     quiet(['schtasks', '/end', '/tn', TASK_NAME])
     quiet(['schtasks', '/delete', '/f', '/tn', TASK_NAME])
+    sc.remove_shortcuts([LNK_NAME, 'PortPierServer.lnk'], target_exe=exe, product_prefix='portpier server')
+    time.sleep(0.3)
+    _, remaining = sc.remove_shortcuts([LNK_NAME, 'PortPierServer.lnk'], target_exe=exe, product_prefix='portpier server')
     unlock_dst(dst)
-    return dst
+    return dst, remaining
 
 
 def choose_lang() -> str:
@@ -317,8 +310,19 @@ def run_window(mode: str, lang: str):
         root.update()
 
     def finish():
+        uninst_dst = {'path': None}
+        def on_close():
+            root.destroy()
+            if uninst_dst['path']:
+                sc.schedule_remove_install_dir(uninst_dst['path'])
+        close_btn.config(command=on_close)
         try:
-            dst = install_steps(step, T, lang) if mode == 'install' else uninstall_steps(step, T)
+            if mode == 'install':
+                dst = install_steps(step, T, lang)
+                remaining = []
+            else:
+                dst, remaining = uninstall_steps(step, T)
+                uninst_dst['path'] = dst
         except Exception as e:
             status.set(T['fail_install'] if mode == 'install' else T['fail_uninstall'])
             body_lbl.config(fg='#c0392b')
@@ -326,7 +330,10 @@ def run_window(mode: str, lang: str):
             close_btn.pack(pady=(0, 16))
             return
         status.set(T['done_install'] if mode == 'install' else T['done_uninstall'])
-        body.set(T['body_install'] % (dst, PORT, dst) if mode == 'install' else T['body_uninstall'] % dst)
+        txt = T['body_install'] % (dst, PORT, dst) if mode == 'install' else T['body_uninstall'] % dst
+        if mode == 'uninstall' and remaining:
+            txt += '\n\nWarning: some shortcuts could not be removed yet:\n' + '\n'.join(remaining)
+        body.set(txt)
         close_btn.pack(pady=(0, 16))
 
     root.after(100, finish)
