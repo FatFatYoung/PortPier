@@ -8,6 +8,7 @@ Build standalone cross-platform release packages for PortPier Server and Client:
 Every single output package passes a full-chain byte-level sanitization scan.
 """
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -28,18 +29,24 @@ EXCLUDE_NAMES = {
 }
 
 FORBIDDEN_TEXT = [
-    ('称呼-杨总', r'杨总'),
-    ('称呼-老板甲方', r'老板|甲方'),
-    ('本机用户-Administrator', r'Administrator'),
-    ('本机目录-copaw', r'\.copaw'),
-    ('私有路径-Users', r'C:\\+Users\\+'),
-    ('私有Python路径', r'AppData\\+Local\\+Programs\\+Python'),
-    ('内部产品名', r'FileNest|AppNetCage|htmlFileAgent|LocalReverse'),
-    ('硬编码出口IP', r'8\.146\.228\.176|223\.73\.24\.'),
-    ('凭据-ghp', r'ghp_[A-Za-z0-9]{20,}'),
-    ('凭据-github_pat', r'github_pat_[A-Za-z0-9_]{20,}'),
-    ('私钥头', r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
+    ('Private Python path', r'AppData\\+Local\\+Programs\\+Python'),
+    ('GitHub token', r'ghp_[A-Za-z0-9]{20,}'),
+    ('GitHub PAT', r'github_pat_[A-Za-z0-9_]{20,}'),
+    ('Private key header', r'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
 ]
+
+# Optional external extra forbidden terms injected via environment variable (keeps public source clean)
+_extra_env = os.environ.get('PORTPIER_EXTRA_FORBIDDEN', '').strip()
+if _extra_env:
+    try:
+        for idx, term in enumerate(json.loads(_extra_env)):
+            if term:
+                FORBIDDEN_TEXT.append((f'Extra-{idx}', re.escape(str(term))))
+    except Exception:
+        for idx, ln in enumerate(_extra_env.splitlines()):
+            term = ln.strip()
+            if term:
+                FORBIDDEN_TEXT.append((f'Extra-{idx}', re.escape(term)))
 
 
 def _copy_clean_dir(src_dir: str, dst_dir: str):

@@ -26,25 +26,36 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST_WIN = os.path.join(ROOT, 'dist', 'windows')
 
 FORBIDDEN_ASCII = [
-    ('本机用户-Administrator', b'administrator'),
-    ('本机目录-copaw', b'.copaw'),
-    ('私有Python路径', b'appdata\\local\\programs\\python'),
-    ('内部产品-FileNest', b'filenest'),
-    ('内部产品-AppNetCage', b'appnetcage'),
-    ('内部产品-htmlFileAgent', b'htmlfileagent'),
-    ('内部产品-LocalReverse', b'localreverse'),
+    ('Private Python path', b'appdata\\local\\programs\\python'),
 ]
 FORBIDDEN_REGEX = [
-    ('私有路径-Users', rb'c:\\+users\\+(?!runneradmin\b)[a-z0-9._-]+'),
-    ('凭据-ghp', rb'ghp_[A-Za-z0-9]{20,}'),
-    ('凭据-github_pat', rb'github_pat_[A-Za-z0-9_]{20,}'),
-    ('私钥头', rb'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
+    ('GitHub token', rb'ghp_[A-Za-z0-9]{20,}'),
+    ('GitHub PAT', rb'github_pat_[A-Za-z0-9_]{20,}'),
+    ('Private key header', rb'-----BEGIN [A-Z ]*PRIVATE KEY-----'),
 ]
-FORBIDDEN_ZH = [
-    ('称呼-杨总', '杨总'),
-    ('称呼-老板', '老板'),
-    ('称呼-甲方', '甲方'),
-]
+FORBIDDEN_ZH = []
+
+# Optional external extra forbidden terms injected via environment variable (keeps public source clean)
+_extra_env = os.environ.get('PORTPIER_EXTRA_FORBIDDEN', '').strip()
+if _extra_env:
+    try:
+        for idx, term in enumerate(json.loads(_extra_env)):
+            s = str(term).strip()
+            if not s:
+                continue
+            if s.isascii():
+                FORBIDDEN_ASCII.append((f'Extra-{idx}', s.lower().encode('ascii')))
+            else:
+                FORBIDDEN_ZH.append((f'Extra-{idx}', s))
+    except Exception:
+        for idx, ln in enumerate(_extra_env.splitlines()):
+            s = ln.strip()
+            if not s:
+                continue
+            if s.isascii():
+                FORBIDDEN_ASCII.append((f'Extra-{idx}', s.lower().encode('ascii')))
+            else:
+                FORBIDDEN_ZH.append((f'Extra-{idx}', s))
 
 
 def assert_exe_sanitized(exe_path: str, expected_pages: list = None):
